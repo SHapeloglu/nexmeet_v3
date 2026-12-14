@@ -10,10 +10,14 @@ import os
 import re
 import hmac
 import base64
+import binascii
 import tempfile
 import logging
+import threading
+from typing import Literal
 from fastapi import FastAPI, Header, HTTPException, Path
 from pydantic import BaseModel, Field
+import metin
 from faster_whisper import WhisperModel
 import ctranslate2
 import sentencepiece as spm
@@ -76,26 +80,25 @@ logger.info("Kokoro modeli yükleniyor...")
 kokoro = Kokoro("kokoro-v1.0.onnx", "voices-v1.0.bin")
 logger.info("✅ Kokoro hazır")
 
-# Whisper sessizlikte veya gürültüde sık uydurduğu kalıplar (ör. 'altyazı', 'abone ol').
-# Metin bunlardan birini içeriyorsa reddedilir. DİKKAT: eşleşme 'içerir' mantığıyla yapılır; kısa parçalar normal konuşmada da geçebilir.
-HALLUCINATIONS = [
-    "altyazı", "subtitle", "abone ol", "subscribe", "m.k",
-    "teşekkür", "thanks for watching", "sesli betim",
-    "audio description", "bu dizinin", "derneği", "betimleme"
-]
-
 class SynthesizeRequest(BaseModel):
     """
     /synthesize endpoint'inin gövde (JSON) modeli.
-    audio_base64 veya text alanlarından biri dolu olmalı. İkisi de boşsa davranış kodda ayrıca kontrol edilmiyor (TODO(kontrol)).
+    audio_base64 veya text alanlarından biri dolu olmalı; ikisi de boşsa 400 döner.
+    Boyut sınırları metin.py'de: metin en fazla MAX_METIN karakter, ses en fazla MAX_SES_BASE64 base64 karakter.
+    Dil alanları yalnız desteklenen çifti (tr→en) kabul eder; diğerleri 422 ile daha girdi okunmadan reddedilir.
     peer_id ve session_id şu an kodda kullanılmıyor; şema gereği alınıyor.
     """
-    audio_base64: str = ""
-    text: str = ""
-    peer_id: str
-    source_lang: str = "tr"
-    target_lang: str = "en"
-    session_id: str = ""
+    audio_base64: str = Field("", max_length=metin.MAX_SES_BASE64)
+    text: str = Field("", max_length=metin.MAX_METIN)
+    peer_id: str = Field(pattern=PEER_ID_PATTERN)
+    source_lang: Literal["tr"] = "tr"
+    target_lang: Literal["en"] = "en"
+    session_id: str = Field("", max_length=128)
+
+# Whisper, Argos ve Kokoro modelleri iş parçacığı güvenli değil; aynı anda tek çıkarım yapılır.
+# Sync endpoint FastAPI'nin iş parçacığı havuzunda çalıştığı için bu kilit olay döngüsünü bloklamaz.
+MODEL_KILIDI = threading.Lock()
+
 
 class VoiceProfileRequest(BaseModel):
     """
@@ -103,7 +106,7 @@ class VoiceProfileRequest(BaseModel):
     audio_base64: kaydedilecek ses (base64). peer_id: dosya adı olacağı için yalnız
     güvenli karakterler kabul edilir (PEER_ID_PATTERN, yol üzerinden saldırıyı engeller).
     """
-    audio_base64: str
+    audio_base64: str = Field(max_length=metin.MAX_SES_BASE64)
     peer_id: str = Field(pattern=PEER_ID_PATTERN)
 
 def verify_api_key(x_api_key: str = Header(...)):
@@ -135,7 +138,10 @@ async def save_voice_profile(req: VoiceProfileRequest, x_api_key: str = Header(.
     DİKKAT: kaydedilen ses şu an sentezde kullanılmıyor (Kokoro klonlama yapmaz).
     """
     verify_api_key(x_api_key)
-    audio_bytes = base64.b64decode(req.audio_base64)
+    try:
+        audio_bytes = base64.b64decode(req.audio_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="Geçersiz ses verisi")
     os.makedirs("voice_profiles", exist_ok=True)
     # peer_id Pydantic'te doğrulandığı için yol güvenli. Buraya doğrulanmamış kullanıcı girdisi konmamalı.
     profile_path = f"voice_profiles/{req.peer_id}.wav"
@@ -156,33 +162,41 @@ async def get_voice_profile(peer_id: str = Path(pattern=PEER_ID_PATTERN), x_api_
     return {"exists": exists}
 
 @app.post("/synthesize")
-async def synthesize(req: SynthesizeRequest, x_api_key: str = Header(...)):
+def synthesize(req: SynthesizeRequest, x_api_key: str = Header(...)):
     """
     Ana endpoint: sesi (veya doğrudan metni) alır, İngilizceye çevirir ve İngilizce ses üretir.
     Akış: (1) text boşsa audio_base64 Whisper ile metne çevrilir ve halüsinasyon filtresinden geçer;
     (2) cevir() ile tr→en çeviri; (3) Kokoro ile WAV üretilip base64 olarak döner.
-    Hatalar: 401 yanlış anahtar; 400 ses tanınamadı, çevrilecek metin yok veya desteklenmeyen dil.
+    Hatalar: 401 yanlış anahtar; 400 ses tanınamadı, çevrilecek metin yok veya geçersiz ses verisi.
+    Bu fonksiyon senkrondur (def): model çıkarımı FastAPI iş parçacığı havuzunda yapılır, olay döngüsünü bloklamaz.
+    Model çıkarımı MODEL_KILIDI ile sıraya konur.
     """
     verify_api_key(x_api_key)
 
-    # Metin direkt geldiyse STT'yi atla
+    if not metin.dil_gecerli_mi(req.source_lang, req.target_lang):
+        raise HTTPException(status_code=400, detail="Desteklenmeyen dil çifti")
+
+    # Metin direkt geldiyse STT'yi atla. Gizlilik: konuşma içeriği loglanmaz; yalnız uzunluk yazılır.
     if req.text:
-        text = req.text
-        # DİKKAT: kullanıcının konuşma metni loga yazılır; log'da kişisel veri olabilir.
-        logger.info(f"Direkt metin: {text}")
+        text = req.text.strip()
+        logger.info("Direkt metin alındı (%d karakter)", len(text))
     else:
-        # Whisper bir dosya yolu bekler, bu yüzden gelen ses geçici bir WAV dosyasına yazılır.
-        # delete=False: with bloğu bitince dosya silinmesin; silme işini aşağıdaki finally yapar.
-        # STT ile ses tanı
-        audio_bytes = base64.b64decode(req.audio_base64)
+        if not req.audio_base64:
+            raise HTTPException(status_code=400, detail="Ses ya da metin gerekli")
+        try:
+            audio_bytes = base64.b64decode(req.audio_base64, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=400, detail="Geçersiz ses verisi")
+        # Whisper bir dosya yolu bekler; ses geçici WAV dosyasına yazılır, finally'de silinir.
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
             f.write(audio_bytes)
             audio_path = f.name
 
         try:
-            # transcribe segment listesi değil, üreteç (generator) döner. Gerçek tanıma aşağıdaki satırda for/join ile okunduğunda yapılır. İkinci değer kullanılmadığı için _ ile atılır.
-            segments, _ = stt_model.transcribe(audio_path, language=req.source_lang)
-            text = " ".join([s.text for s in segments]).strip()
+            with MODEL_KILIDI:
+                # transcribe bir üreteç (generator) döner; tanıma for/join ile okunduğunda yapılır.
+                segments, _ = stt_model.transcribe(audio_path, language=req.source_lang)
+                text = " ".join([s.text for s in segments]).strip()
         finally:
             if os.path.exists(audio_path):
                 os.unlink(audio_path)
@@ -190,32 +204,23 @@ async def synthesize(req: SynthesizeRequest, x_api_key: str = Header(...)):
         if not text:
             raise HTTPException(status_code=400, detail="Ses tanınamadı")
 
-        # DİKKAT: text.lower() Python'un genel küçük harf dönüşümüdür; Türkçe büyük İ harfini doğru çevirmez, bu yüzden büyük harfli bazı kalıplar yakalanmayabilir.
-        if any(h in text.lower() for h in HALLUCINATIONS):
-            logger.info(f"Halüsinasyon filtrelendi: {text}")
+        if metin.halusinasyon_mi(text):
+            logger.info("Halüsinasyon filtrelendi (%d karakter)", len(text))
             raise HTTPException(status_code=400, detail="Ses tanınamadı")
 
-        logger.info(f"STT: {text}")
+        logger.info("STT tamamlandı (%d karakter)", len(text))
 
-    # Çeviri
-    translated = cevir(text, req.source_lang, req.target_lang)
-    if not translated:
-        raise HTTPException(status_code=400, detail="Çevrilecek metin yok")
-    logger.info(f"Çeviri: {translated}")
+    if len(text) > metin.MAX_METIN:
+        raise HTTPException(status_code=413, detail="Metin çok uzun")
 
-    # Kokoro TTS
-    # DİKKAT: aşağıdaki iki dal aynı değeri veriyor (af_heart, en-us); hedef dile göre ses seçimi şu an yok.
-    # TODO(kontrol): hedef dil İngilizce dışında olursa ses ayarının nasıl yapılacağı kararlaştırılmamış.
-    if req.target_lang == "en":
-        voice = "af_heart"
-        lang = "en-us"
-    else:
-        voice = "af_heart"
-        lang = "en-us"
+    with MODEL_KILIDI:
+        translated = cevir(text, req.source_lang, req.target_lang)
+        if not translated:
+            raise HTTPException(status_code=400, detail="Çevrilecek metin yok")
+        logger.info("Çeviri tamamlandı (%d karakter)", len(translated))
 
-    # Kokoro sentezi senkron (bloklayıcı) bir çağrıdır. async endpoint içinde çalıştığı için bu süre boyunca sunucu diğer istekleri geciktirebilir.
-    # DİKKAT: yük artarsa bu çağrı ayrı bir thread'e taşınmalı. speed=1.0 normal konuşma hızıdır.
-    samples, sample_rate = kokoro.create(translated, voice=voice, speed=1.0, lang=lang)
+        # Kokoro: hedef dil yalnız İngilizce desteklendiği için ses ve dil sabit (af_heart, en-us).
+        samples, sample_rate = kokoro.create(translated, voice="af_heart", speed=1.0, lang="en-us")
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
         out_path = f.name

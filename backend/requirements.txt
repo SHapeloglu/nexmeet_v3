@@ -1,7 +1,8 @@
-fastapi==0.115.0
+fastapi==0.168.0
+starlette==1.10.0
 uvicorn[standard]==0.30.6
 websockets==13.1
-python-multipart==0.0.12
+python-multipart==0.0.34
 aiofiles==24.1.0
 slowapi==0.1.10
 httpx==0.28.1

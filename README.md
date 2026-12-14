@@ -93,7 +93,8 @@ nexmeet/
 | `PUBLIC_BASE_URL` | Doğrulama ve sıfırlama bağlantılarının kök adresi (örn. `https://nexmeet.powerbiegitimi.com`). Origin kontrolünde de kullanılır |
 | `MAIL_BACKEND` | `smtp` (varsayılan) veya `dosya` (test: mail göndermez, `MAIL_DIR` klasörüne `.txt` yazar) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | SMTP ayarları (STARTTLS, varsayılan port 587) |
-| `FORWARDED_ALLOW_IPS` | Nginx/Docker arkasında `*` olmalı; yoksa tüm kullanıcılar tek IP sayılır ve hız sınırları ortak olur |
+| `TRUSTED_PROXY_HOPS` | Güvenilir ters vekil sayısı (varsayılan 1). Hız sınırı ve oturum IP'si X-Forwarded-For'un sağdan N. adresinden alınır; istemci soldaki değeri yazarak sınırı aşamaz |
+| `FORWARDED_ALLOW_IPS` | Uvicorn'un proxy başlıklarına güvendiği adresler (varsayılan `*`; mümkünse Docker ağ geçidine daraltın). Gerçek IP için `TRUSTED_PROXY_HOPS` belirleyicidir |
 | `MAIL_DIR` | `MAIL_BACKEND=dosya` iken mail çıktılarının klasörü (varsayılan `mail_kutusu/`) |
 
 ---

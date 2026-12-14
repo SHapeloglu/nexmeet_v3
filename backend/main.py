@@ -3,6 +3,7 @@
 Join token, dosya kayıtları ve oda durumu bellekte tutulur. Sunucu yeniden başlarsa silinir; bu yüzden tek süreçle (tek uvicorn worker) çalıştırılmalıdır.
 Çalıştırma: systemd servisi "uvicorn main:app" komutunu backend/ dizininden başlatır."""
 import json
+import re
 import uuid
 import logging
 import os
@@ -73,6 +74,14 @@ for _ad in ("uvicorn", "uvicorn.access", "uvicorn.error"):
     logging.getLogger(_ad).addFilter(TokenMaskeFiltresi())
 
 
+# Oda kodu: en çok 20 karakter; yol ayracı ve URL kontrol karakterleri ( /  \  ?  #  % ) ile denetim karakterleri yasak.
+# Bu karakterler WebSocket ve yükleme adreslerindeki /{room_id}/ bölümünü bozar ya da yönlendirmeyi şaşırtır.
+ODA_KODU_RE = re.compile(r"[^/\\?#%\x00-\x1f\x7f]{1,20}")
+# Sohbet zaman damgası istemcide üretilir (toLocaleTimeString: "14:05", "14:05:09", "2:05 PM"). Başka her şey atılır;
+# sunucu bu alanı olduğu gibi diğer katılımcılara ileteceği için biçimi sıkı tutulur.
+ZAMAN_DAMGASI_RE = re.compile(r"\d{1,2}:\d{2}(:\d{2})?( ?[AaPp][Mm])?")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Üyelik tabloları. Başarısızsa uygulama yine açılır; üyelik uçları 503 döner.
@@ -89,8 +98,13 @@ async def lifespan(_app: FastAPI):
             type(e).__name__, e,
         )
     yield
+    global _tts_http
+    if _tts_http is not None:
+        await _tts_http.aclose()
+        _tts_http = None
 
 FILE_TTL_SECONDS = 3600  # Dosyalar 1 saat sonra silinir (değiştirilebilir)
+SEND_TIMEOUT_SECONDS = 10  # Bir peer'e tek mesaj gönderimi için üst süre; aşılırsa o peer atlanır
 
 async def auto_delete_file(file_id: str, path: str, delay: int):
     """Belirtilen süre sonra dosyayı sil."""
@@ -274,10 +288,20 @@ def cleanup_expired_tokens():
     expired = [t for t, v in list(join_tokens.items()) if now > v["expires_at"]]
     for t in expired:
         del join_tokens[t]
-    # Token ömrünü (1 saat) aşan kontrol oturumları da düşer
-    eski = [sid for sid, v in control_sessions.items() if now - v.get("created_at", now) > 3600]
+    # Token ömrünü (1 saat) aşan kontrol oturumları da düşer; ajanı bağlı (aktif) oturumlar sürer, yoksa
+    # bir saati aşan canlı kontrol sessizce kesilirdi. Aktif oturum ajan/kontrolcü ayrılınca zaten silinir.
+    eski = [sid for sid, v in list(control_sessions.items())
+            if now - v.get("created_at", now) > 3600 and not v.get("agent_ws")]
     for sid in eski:
-        del control_sessions[sid]
+        control_sessions.pop(sid, None)
+
+
+def _zaman_damgasi(deger) -> Optional[str]:
+    """İstemciden gelen sohbet saatini doğrular: yalnız '14:05', '14:05:09' ya da '2:05 PM' biçimi kabul edilir; başka her şey None olur.
+    Alan diğer katılımcılara olduğu gibi iletildiği için serbest metin geçirilmez (ön yüzde HTML enjeksiyonu riski)."""
+    if isinstance(deger, str) and len(deger) <= 11 and ZAMAN_DAMGASI_RE.fullmatch(deger):
+        return deger
+    return None
 
 
 def validate_file(filename: str, content_type: str, content: bytes) -> str:
@@ -311,18 +335,31 @@ class ConnectionManager:
         # Son 50 sohbet mesajını oda bazında sakla
         self.chat_history: Dict[str, list] = {}
 
-    async def connect(self, websocket: WebSocket, room_id: str, peer_id: str, name: str):
-        """Peer'in WebSocket bağlantısını kabul eder ve odaya ekler. Oda yoksa önce oluşturulur, yani ilk katılan kişi odayı açar."""
+    async def connect(self, websocket: WebSocket, room_id: str, peer_id: str, name: str) -> bool:
+        """Peer'in WebSocket bağlantısını kabul eder ve odaya ekler. Oda yoksa önce oluşturulur, yani ilk katılan kişi odayı açar.
+        Aynı peer'in önceki bir bağlantısı açıksa o kapatılır ve yenisi geçerli olur; bu durumda True döner."""
         await websocket.accept()
         if room_id not in self.rooms:
             self.rooms[room_id] = {}
             self.chat_history[room_id] = []
+        eski = self.rooms[room_id].get(peer_id)
         self.rooms[room_id][peer_id] = websocket
         self.peer_names[peer_id] = name
+        if eski is not None and eski is not websocket:
+            # Aynı token ile ikinci bağlantı (ör. ağ kopup yeniden bağlanma): eski soket kapatılır, yenisi geçerli olur.
+            try:
+                await eski.close(code=4009, reason="Başka bir bağlantıyla değiştirildi")
+            except Exception:
+                pass
         logger.info(f"Peer {peer_id} ({name}) joined room {room_id}")
+        return eski is not None and eski is not websocket
 
-    def disconnect(self, room_id: str, peer_id: str):
-        """Peer'i odadan çıkarır. Oda boşalırsa odayı ve sohbet geçmişini de siler. Peer zaten yoksa hata vermez."""
+    def disconnect(self, room_id: str, peer_id: str, websocket: Optional[WebSocket] = None):
+        """Peer'i odadan çıkarır. Oda boşalırsa odayı ve sohbet geçmişini de siler. Peer zaten yoksa hata vermez.
+        websocket verilirse ve odadaki kayıtlı soket başkasıysa (peer'in yeni bağlantısı eskinin yerini aldıysa) hiçbir şey silinmez;
+        eski bağlantının kapanışı yeni bağlantıyı düşürmesin."""
+        if websocket is not None and self.rooms.get(room_id, {}).get(peer_id) not in (None, websocket):
+            return False
         if room_id in self.rooms:
             self.rooms[room_id].pop(peer_id, None)
             if not self.rooms[room_id]:
@@ -330,25 +367,33 @@ class ConnectionManager:
                 self.chat_history.pop(room_id, None)  # Oda boşaldı, geçmişi temizle
         self.peer_names.pop(peer_id, None)
         logger.info(f"Peer {peer_id} left room {room_id}")
+        return True
 
     async def send_to_peer(self, room_id: str, peer_id: str, message: dict):
         """Tek bir peer'a JSON mesajı gönderir. Peer yoksa ya da gönderim hata verirse sessizce geçer; hata yalnız loglanır."""
         if room_id in self.rooms and peer_id in self.rooms[room_id]:
             try:
-                await self.rooms[room_id][peer_id].send_json(message)
+                await asyncio.wait_for(self.rooms[room_id][peer_id].send_json(message), timeout=SEND_TIMEOUT_SECONDS)
             except Exception as e:
-                logger.error(f"Error sending to peer {peer_id}: {e}")
+                logger.error(f"Error sending to peer {peer_id}: {type(e).__name__}: {e}")
 
     async def broadcast_to_room(self, room_id: str, message: dict, exclude_peer: str = None):
         """Odadaki herkese mesaj gönderir. exclude_peer verilirse o peer atlanır. Bir peer'e gönderim hata verirse diğerleri etkilenmez."""
         if room_id not in self.rooms:
             return
-        for peer_id, ws in list(self.rooms[room_id].items()):
-            if peer_id != exclude_peer:
-                try:
-                    await ws.send_json(message)
-                except Exception as e:
-                    logger.error(f"Error broadcasting to peer {peer_id}: {e}")
+
+        async def _gonder(peer_id: str, ws: WebSocket):
+            # Yavaş ya da takılan bir peer diğerlerini beklemesin: her gönderim kendi zaman aşımıyla çalışır.
+            try:
+                await asyncio.wait_for(ws.send_json(message), timeout=SEND_TIMEOUT_SECONDS)
+            except Exception as e:
+                logger.error(f"Error broadcasting to peer {peer_id}: {type(e).__name__}: {e}")
+
+        await asyncio.gather(*[
+            _gonder(peer_id, ws)
+            for peer_id, ws in list(self.rooms[room_id].items())
+            if peer_id != exclude_peer
+        ])
 
     def get_room_peers(self, room_id: str) -> list:
         """Odadaki peer'lerin {id, name} listesini döner. Oda yoksa boş liste döner."""
@@ -420,6 +465,11 @@ async def create_join_token(request: Request, data: dict):
 
     if not room_id:
         raise HTTPException(status_code=400, detail="room_id zorunlu.")
+    if not ODA_KODU_RE.fullmatch(room_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Oda kodu '/', '\\', '?', '#', '%' ve denetim karakterleri içeremez.",
+        )
 
     # peer_id istemciden alınmaz: sunucu üretir, başkası aynı kimliği isteyemez.
     peer_id = secrets.token_urlsafe(9)
@@ -571,13 +621,20 @@ async def agent_endpoint(websocket: WebSocket, agent_id: str):
 
     await websocket.accept()
     agent_connections[agent_id] = websocket
+    # Ajan, anahtarıyla doğrulanan oturuma hemen bağlanır (agent-ready gelmeden kopsa da oturum temizlenebilsin).
+    session["agent_ws"] = websocket
+    session["agent_id"] = agent_id
     logger.info(f"Agent connected: {agent_id}")
 
     try:
         while True:
             data     = await websocket.receive_json()
             msg_type = data.get("type")
-            sess_id  = data.get("session_id")
+            # Ajan yalnız anahtarıyla doğrulanan oturum için konuşabilir; mesajdaki session_id başka bir oturuma
+            # işaret etse bile yok sayılır (başka oturumun kontrolcüsüne kare basma / o oturuma ajan olarak yazılma engeli).
+            sess_id  = session_id
+            if data.get("session_id") not in (None, session_id):
+                continue
 
             if msg_type == "frame":
                 sess = control_sessions.get(sess_id)
@@ -600,20 +657,29 @@ async def agent_endpoint(websocket: WebSocket, agent_id: str):
                     sess["agent_id"] = agent_id
 
     except WebSocketDisconnect:
-        agent_connections.pop(agent_id, None)
-        for sid, sess in list(control_sessions.items()):
-            if sess.get("agent_id") == agent_id:
-                ctrl_ws = sess.get("controller_ws")
-                if ctrl_ws:
-                    try:
-                        await ctrl_ws.send_json({"type": "remote-disconnected", "session_id": sid})
-                    except Exception:
-                        pass
-                del control_sessions[sid]
+        await _ajan_ayrildi(session_id, agent_id, websocket)
         logger.info(f"Agent disconnected: {agent_id}")
     except Exception as e:
         logger.error(f"Agent error {agent_id}: {e}")
+        await _ajan_ayrildi(session_id, agent_id, websocket)
+
+
+async def _ajan_ayrildi(session_id: str, agent_id: str, websocket: WebSocket) -> None:
+    """Ajan soketi kapanınca yalnız bu ajanın bağlı olduğu kontrol oturumunu siler ve kontrolcüye bildirir.
+    agent_id yolda istemci tarafından seçildiği için eşleşme kimliğe değil soketin kendisine göre yapılır."""
+    if agent_connections.get(agent_id) is websocket:
         agent_connections.pop(agent_id, None)
+    sess = control_sessions.get(session_id)
+    if not sess or sess.get("agent_ws") is not websocket:
+        return
+    # Oturum, aşağıdaki await sırasında başka bir istek tarafından silinmiş olabilir; pop KeyError vermez.
+    control_sessions.pop(session_id, None)
+    ctrl_ws = sess.get("controller_ws")
+    if ctrl_ws:
+        try:
+            await ctrl_ws.send_json({"type": "remote-disconnected", "session_id": session_id})
+        except Exception:
+            pass
 
 
 async def _peer_kontrol_oturumlarini_iptal_et(peer_id: str) -> None:
@@ -638,6 +704,19 @@ async def _peer_kontrol_oturumlarini_iptal_et(peer_id: str) -> None:
         control_sessions.pop(sid, None)
 
 
+async def _peer_ayrildi(room_id: str, peer_id: str, name: str, websocket: WebSocket) -> None:
+    """Bir sinyal soketi kapandığında peer'i odadan çıkarır, kontrol oturumlarını iptal eder ve peer-left yayınlar.
+    Peer aynı token'la yeni bir bağlantı açmışsa (eski soket onun yerine geçtiyse) hiçbir şey yapılmaz."""
+    if not manager.disconnect(room_id, peer_id, websocket):
+        return
+    await _peer_kontrol_oturumlarini_iptal_et(peer_id)
+    await manager.broadcast_to_room(room_id, {
+        "type":    "peer-left",
+        "peer_id": peer_id,
+        "name":    name,
+    })
+
+
 # Not: /ws/agent/{id}, /ws/{room_id}/{peer_id} rotasından ÖNCE tanımlı olmalı; yoksa onun tarafından yutulur.
 @app.websocket("/ws/{room_id}/{peer_id}")
 async def websocket_endpoint(websocket: WebSocket, room_id: str, peer_id: str):
@@ -650,7 +729,15 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, peer_id: str):
         return
 
     name = entry["name"]
-    await manager.connect(websocket, room_id, peer_id, name)
+    degistirildi = await manager.connect(websocket, room_id, peer_id, name)
+    if degistirildi:
+        # Eski bağlantı kopmadan yenisi geldi: diğerleri eski WebRTC bağlantısını bıraksın, ardından peer-joined ile yeniden kursun.
+        await _peer_kontrol_oturumlarini_iptal_et(peer_id)
+        await manager.broadcast_to_room(room_id, {
+            "type":    "peer-left",
+            "peer_id": peer_id,
+            "name":    name,
+        }, exclude_peer=peer_id)
 
     existing_peers = manager.get_room_peers(room_id)
 
@@ -701,7 +788,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, peer_id: str):
                     "from":      peer_id,
                     "from_name": name,
                     "message":   message,
-                    "timestamp": data.get("timestamp"),
+                    "timestamp": _zaman_damgasi(data.get("timestamp")),
                 }
                 # Geçmişe ekle (max 50 mesaj)
                 history = manager.chat_history.setdefault(room_id, [])
@@ -780,22 +867,10 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, peer_id: str):
                     })
 
     except WebSocketDisconnect:
-        manager.disconnect(room_id, peer_id)
-        await _peer_kontrol_oturumlarini_iptal_et(peer_id)
-        await manager.broadcast_to_room(room_id, {
-            "type":    "peer-left",
-            "peer_id": peer_id,
-            "name":    name,
-        })
+        await _peer_ayrildi(room_id, peer_id, name, websocket)
     except Exception as e:
         logger.error(f"WebSocket error for peer {peer_id}: {e}")
-        manager.disconnect(room_id, peer_id)
-        await _peer_kontrol_oturumlarini_iptal_et(peer_id)
-        await manager.broadcast_to_room(room_id, {
-            "type":    "peer-left",
-            "peer_id": peer_id,
-            "name":    name,
-        })
+        await _peer_ayrildi(room_id, peer_id, name, websocket)
 
 
 # ─── WebSocket: Controller ────────────────────────────────────────────────────
@@ -978,27 +1053,56 @@ import httpx
 TTS_SERVICE_URL = os.getenv("TTS_SERVICE_URL", "")
 TTS_API_KEY = os.getenv("TTS_API_KEY", "")
 
+TTS_MAX_METIN = 2000                    # TTS servisindeki metin sınırıyla aynı tutulur (tts-service/metin.py)
+TTS_MAX_SES_BASE64 = 14 * 1024 * 1024   # base64 ses sınırı (≈10 MB ham ses)
+
+_tts_http: Optional[httpx.AsyncClient] = None
+
+
+def _tts_istemci() -> httpx.AsyncClient:
+    """Tüm TTS istekleri için paylaşılan httpx istemcisini döner (her istekte yeni bağlantı açmaz). Kapanışta lifespan kapatır."""
+    global _tts_http
+    if _tts_http is None:
+        _tts_http = httpx.AsyncClient()
+    return _tts_http
+
+
 async def _tts_istek(method: str, path: str, timeout: float, **kwargs):
     """TTS servisine istek at; hata/bozuk yanıtta anlamlı HTTP hatası dön."""
     if not TTS_SERVICE_URL:
         raise HTTPException(status_code=503, detail="TTS servisi yapılandırılmamış.")
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.request(
-                method, f"{TTS_SERVICE_URL}{path}",
-                headers={"x-api-key": TTS_API_KEY}, **kwargs,
-            )
+        response = await _tts_istemci().request(
+            method, f"{TTS_SERVICE_URL}{path}",
+            headers={"x-api-key": TTS_API_KEY}, timeout=timeout, **kwargs,
+        )
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="TTS servisi zaman aşımına uğradı.")
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="TTS servisine ulaşılamadı.")
     if response.status_code >= 400:
-        logger.error(f"TTS {path} -> {response.status_code}: {response.text[:200]}")
+        logger.error(f"TTS {path} -> {response.status_code}")
         raise HTTPException(status_code=502, detail=f"TTS servisi hata verdi ({response.status_code}).")
     try:
         return response.json()
     except ValueError:
         raise HTTPException(status_code=502, detail="TTS servisi geçersiz yanıt döndü.")
+
+
+def _tts_girdi_denetle(data: dict, zorunlu_icerik: bool) -> None:
+    """TTS istek gövdesini servise göndermeden önce denetler: tür, boyut ve dil. Sorun varsa HTTPException fırlatır."""
+    metin_alani = data.get("text", "")
+    ses_alani = data.get("audio_base64", "")
+    if not isinstance(metin_alani, str) or not isinstance(ses_alani, str):
+        raise HTTPException(status_code=400, detail="Geçersiz istek.")
+    if len(metin_alani) > TTS_MAX_METIN:
+        raise HTTPException(status_code=413, detail=f"Metin çok uzun (en fazla {TTS_MAX_METIN} karakter).")
+    if len(ses_alani) > TTS_MAX_SES_BASE64:
+        raise HTTPException(status_code=413, detail="Ses kaydı çok büyük.")
+    if zorunlu_icerik and not (metin_alani or ses_alani):
+        raise HTTPException(status_code=400, detail="Ses ya da metin gerekli.")
+    if data.get("source_lang", "tr") != "tr" or data.get("target_lang", "en") != "en":
+        raise HTTPException(status_code=400, detail="Desteklenmeyen dil çifti.")
 
 
 @app.post("/api/tts/synthesize")
@@ -1009,13 +1113,14 @@ async def tts_synthesize(request: Request, data: dict):
     entry = validate_join_token(token)
     if not entry:
         raise HTTPException(status_code=401, detail="Geçersiz token.")
+    _tts_girdi_denetle(data, zorunlu_icerik=True)
     return await _tts_istek("POST", "/synthesize", 30.0, json={
         "audio_base64": data.get("audio_base64", ""),
         "text": data.get("text", ""),
         "peer_id": entry["peer_id"],
         "source_lang": data.get("source_lang", "tr"),
         "target_lang": data.get("target_lang", "en"),
-        "session_id": data.get("session_id"),
+        "session_id": str(data.get("session_id") or "")[:128],
     })
 
 @app.post("/api/tts/voice-profile")
@@ -1026,9 +1131,9 @@ async def tts_voice_profile(request: Request, data: dict):
     entry = validate_join_token(token)
     if not entry:
         raise HTTPException(status_code=401, detail="Geçersiz token.")
+    _tts_girdi_denetle(data, zorunlu_icerik=False)
     return await _tts_istek("POST", "/voice-profile", 60.0, json={
         "audio_base64": data.get("audio_base64", ""),
-        "text": data.get("text", ""),
         "peer_id": entry["peer_id"],
     })
 

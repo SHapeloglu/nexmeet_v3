@@ -19,6 +19,8 @@ const state = {
   userName: null,
   joinToken: null,     // Sunucudan alınan JWT benzeri token
   ws: null,
+  signalQueue: Promise.resolve(),  // gelen sinyal mesajlarını sıraya koyar
+  joining: false,                  // katılım isteği sürerken ikinci katılımı engeller
   wsReconnectTimer: null,
   wsReconnectAttempts: 0,
   wsReconnectMax: 5,
@@ -77,6 +79,13 @@ function showLobbyWarning(msg) {
  * Oda kodu kutusunu /room/<kod> adresinden otomatik doldurur.
  * Oturum doğrulanınca ve toplantıdan çıkılınca çağrılır.
  */
+// Lobi ve toplantı düğmelerinin olay dinleyicileri yalnız bir kez bağlanır. initLobby ve initMeetingUI,
+// toplantıdan çıkıp yeniden girildiğinde tekrar çağrılır; bayrak olmazsa her çağrıda dinleyici çiftlenir
+// (Katıl düğmesi iki kez katılır, mikrofon düğmesi iki kez açıp kapanır, sohbet iki kez gönderilir).
+let lobiOlaylariBagli = false;
+let toplantiOlaylariBagli = false;
+let uzakKontrolOlaylariBagli = false;
+
 async function initLobby() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
@@ -90,26 +99,34 @@ async function initLobby() {
     }
   }
 
-  document.getElementById('previewMicBtn').addEventListener('click', () => {
-    state.micEnabled = !state.micEnabled;
-    if (state.localStream) {
-      state.localStream.getAudioTracks().forEach(t => t.enabled = state.micEnabled);
-    }
-    document.getElementById('previewMicBtn').textContent = state.micEnabled ? '🎤' : '🔇';
-  });
+  // Önizleme düğmelerinin görünümü her girişte güncel duruma çekilir (çıkışta durum sıfırlanır).
+  document.getElementById('previewMicBtn').textContent = state.micEnabled ? '🎤' : '🔇';
+  document.getElementById('previewCamBtn').textContent = state.camEnabled ? '📷' : '🚫';
 
-  document.getElementById('previewCamBtn').addEventListener('click', () => {
-    state.camEnabled = !state.camEnabled;
-    if (state.localStream) {
-      state.localStream.getVideoTracks().forEach(t => t.enabled = state.camEnabled);
-    }
-    document.getElementById('previewCamBtn').textContent = state.camEnabled ? '📷' : '🚫';
-  });
+  if (!lobiOlaylariBagli) {
+    lobiOlaylariBagli = true;
 
-  document.getElementById('joinBtn').addEventListener('click', joinMeeting);
-  document.getElementById('roomInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter') joinMeeting();
-  });
+    document.getElementById('previewMicBtn').addEventListener('click', () => {
+      state.micEnabled = !state.micEnabled;
+      if (state.localStream) {
+        state.localStream.getAudioTracks().forEach(t => t.enabled = state.micEnabled);
+      }
+      document.getElementById('previewMicBtn').textContent = state.micEnabled ? '🎤' : '🔇';
+    });
+
+    document.getElementById('previewCamBtn').addEventListener('click', () => {
+      state.camEnabled = !state.camEnabled;
+      if (state.localStream) {
+        state.localStream.getVideoTracks().forEach(t => t.enabled = state.camEnabled);
+      }
+      document.getElementById('previewCamBtn').textContent = state.camEnabled ? '📷' : '🚫';
+    });
+
+    document.getElementById('joinBtn').addEventListener('click', joinMeeting);
+    document.getElementById('roomInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') joinMeeting();
+    });
+  }
   // /room/<kod> bağlantısıyla gelindiyse oda kodu kutusu otomatik dolar. Kod 20 karakterle sınırlanır.
   // Oda bağlantısıyla gelindiyse (/room/<id>) kodu önceden doldur
   const odaYolu = location.pathname.match(/^\/room\/(.+)$/);
@@ -167,6 +184,17 @@ async function oturumYukle() {
  * Oturum yoksa girişe yönlendirir. Token alınamazsa toplantıya girilmez.
  */
 async function joinMeeting() {
+  // Çift tıklama veya Enter + tıklama ikinci bir katılım başlatmasın.
+  if (state.joining || state.ws) return;
+  state.joining = true;
+  try {
+    await joinMeetingIc();
+  } finally {
+    state.joining = false;
+  }
+}
+
+async function joinMeetingIc() {
   const roomInput = document.getElementById('roomInput').value.trim();
 
   if (!state.userName) {
@@ -208,6 +236,13 @@ async function joinMeeting() {
       location.href = girisAdresi();
       return;
     }
+    if (res.status === 400) {
+      // Oda kodu geçersizse (ör. '/' veya '?' içeriyor) sunucunun mesajını göster.
+      let ayrinti = '';
+      try { ayrinti = (await res.json()).detail || ''; } catch (e) { /* gövde yok */ }
+      showToast(ayrinti || 'Oda kodu geçersiz.');
+      return;
+    }
     if (!res.ok) throw new Error('Token alınamadı');
     const tokenData = await res.json();
     state.joinToken = tokenData.token;
@@ -234,21 +269,24 @@ function initMeetingUI() {
   // Add local video
   addVideoTile('local', state.localStream, state.userName + ' (Sen)', true);
 
-  // Controls
-  document.getElementById('micBtn').addEventListener('click', toggleMic);
-  document.getElementById('camBtn').addEventListener('click', toggleCam);
-  document.getElementById('screenBtn').addEventListener('click', toggleScreen);
-  document.getElementById('recordBtn').addEventListener('click', toggleRecording);
-  document.getElementById('chatBtn').addEventListener('click', toggleChat);
-  document.getElementById('closeChatBtn').addEventListener('click', toggleChat);
-  document.getElementById('filesBtn').addEventListener('click', toggleFiles);
-  document.getElementById('closeFilesBtn').addEventListener('click', toggleFiles);
-  document.getElementById('leaveBtn').addEventListener('click', leaveMeeting);
-  document.getElementById('copyRoomBtn').addEventListener('click', copyRoomId);
-  document.getElementById('sendChatBtn').addEventListener('click', sendChat);
-  document.getElementById('chatInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter') sendChat();
-  });
+  // Controls (yalnız ilk toplantıda bağlanır; yeniden katılımda dinleyiciler çiftlenmez)
+  if (!toplantiOlaylariBagli) {
+    toplantiOlaylariBagli = true;
+    document.getElementById('micBtn').addEventListener('click', toggleMic);
+    document.getElementById('camBtn').addEventListener('click', toggleCam);
+    document.getElementById('screenBtn').addEventListener('click', toggleScreen);
+    document.getElementById('recordBtn').addEventListener('click', toggleRecording);
+    document.getElementById('chatBtn').addEventListener('click', toggleChat);
+    document.getElementById('closeChatBtn').addEventListener('click', toggleChat);
+    document.getElementById('filesBtn').addEventListener('click', toggleFiles);
+    document.getElementById('closeFilesBtn').addEventListener('click', toggleFiles);
+    document.getElementById('leaveBtn').addEventListener('click', leaveMeeting);
+    document.getElementById('copyRoomBtn').addEventListener('click', copyRoomId);
+    document.getElementById('sendChatBtn').addEventListener('click', sendChat);
+    document.getElementById('chatInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') sendChat();
+    });
+  }
 
   // Update initial button states
   updateMicBtn();
@@ -288,8 +326,9 @@ function connectWebSocket() {
   }
 
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  // DİKKAT: join token WebSocket adresinde sorgu parametresi olarak gider; sunucu erişim günlüklerine düşebilir.
-  const url = `${proto}://${location.host}/ws/${state.roomId}/${state.peerId}?token=${encodeURIComponent(state.joinToken)}`;
+  // DİKKAT: join token WebSocket adresinde sorgu parametresi olarak gider; sunucu erişim günlüklerine düşebilir
+  // (sunucu günlüğü bu değeri maskeler, backend/main.py: TokenMaskeFiltresi).
+  const url = `${proto}://${location.host}/ws/${encodeURIComponent(state.roomId)}/${encodeURIComponent(state.peerId)}?token=${encodeURIComponent(state.joinToken)}`;
   state.ws = new WebSocket(url);
 
   state.ws.onopen = () => {
@@ -297,14 +336,20 @@ function connectWebSocket() {
     state.wsReconnectAttempts = 0;  // Başarılı bağlantıda sayacı sıfırla
   };
 
-  state.ws.onmessage = async (event) => {
+  state.ws.onmessage = (event) => {
     // JSON parse hatasında uygulamayı çökertme
+    let msg;
     try {
-      const msg = JSON.parse(event.data);
-      await handleSignal(msg);
+      msg = JSON.parse(event.data);
     } catch (e) {
       console.error('WS mesaj parse hatası:', e);
+      return;
     }
+    // Mesajlar gelen sırayla işlenir: offer işlenirken gelen ICE adayı, uzak açıklama ayarlanmadan
+    // eklenmeye çalışılıp düşmesin. Bir mesajın hatası sıradakini engellemez.
+    state.signalQueue = state.signalQueue
+      .then(() => handleSignal(msg))
+      .catch((e) => console.error('WS mesaj işleme hatası:', e));
   };
 
   state.ws.onclose = (event) => {
@@ -353,15 +398,24 @@ async function handleSignal(msg) {
   switch (type) {
     case 'room-joined': {
       // Geçmiş sohbet mesajlarını göster
+      // Geçmiş gösterilirken bir hata, bağlantı kurulumunu (aşağıdaki offer döngüsü) asla kesmemeli.
       if (msg.chat_history && msg.chat_history.length > 0) {
         for (const chatMsg of msg.chat_history) {
-          addChatMessage(chatMsg.from_name, chatMsg.message, chatMsg.timestamp, false);
+          try {
+            appendChatMessage(chatMsg, false);
+          } catch (e) {
+            console.warn('Geçmiş mesaj gösterilemedi:', e);
+          }
         }
         addSystemMessage(`── ${msg.chat_history.length} geçmiş mesaj yüklendi ──`);
       }
       // We joined — create offers to all existing peers
       for (const peer of msg.peers) {
-        await createPeerConnection(peer.id, peer.name, true);
+        try {
+          await createPeerConnection(peer.id, peer.name, true);
+        } catch (e) {
+          console.error('Peer bağlantısı kurulamadı:', peer.id, e);
+        }
       }
       break;
     }
@@ -463,6 +517,13 @@ async function handleSignal(msg) {
  * Döner: RTCPeerConnection nesnesi.
  */
 async function createPeerConnection(peerId, peerName, initiator) {
+  // Aynı kişi için eski bağlantı varsa (WebSocket yeniden bağlanınca olur) önce kapatılır. Eski bağlantı
+  // kapanmadan kalırsa daha sonra 'failed' olduğunda yeni bağlantıyı da kaldırırdı.
+  const eski = state.peers[peerId];
+  if (eski) {
+    delete state.peers[peerId];
+    try { eski.pc.close(); } catch (e) { /* zaten kapalı */ }
+  }
   const pc = new RTCPeerConnection(ICE_CONFIG);
   state.peers[peerId] = { pc, name: peerName, audioEnabled: true, videoEnabled: true };
 
@@ -493,7 +554,9 @@ async function createPeerConnection(peerId, peerName, initiator) {
 
   pc.onconnectionstatechange = () => {
     console.log(`Peer ${peerId} connection: ${pc.connectionState}`);
-    if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+    // Yalnız hâlâ güncel olan bağlantı kaldırılır (yerine yenisi kurulduysa dokunulmaz).
+    if ((pc.connectionState === 'disconnected' || pc.connectionState === 'failed')
+        && state.peers[peerId] && state.peers[peerId].pc === pc) {
       removePeer(peerId);
     }
   };
@@ -1088,7 +1151,7 @@ function receiveChatMessage(msg) {
 /**
  * Sohbet paneline bir mesaj balonu ekler. isOwn true ise mesaj 'Sen' olarak görünür.
  * Mesaj metni escapeHtml ile kaçırılır, bu XSS (sayfaya kod enjeksiyonu) riskini azaltır.
- * DİKKAT: kullanıcı adı (from_name) kaçırılmadan basılır; ad HTML içeriyorsa risk oluşur.
+ * Ad (from_name) ve zaman damgası da escapeHtml'den geçer; sunucudan gelen hiçbir alan ham HTML olarak basılmaz.
  */
 function appendChatMessage(msg, isOwn) {
   const container = document.getElementById('chatMessages');
@@ -1097,7 +1160,7 @@ function appendChatMessage(msg, isOwn) {
   div.innerHTML = `
     <div class="chat-msg-name">${isOwn ? 'Sen' : escapeHtml(String(msg.from_name ?? ''))}</div>
     <div class="chat-msg-bubble">${escapeHtml(msg.message)}</div>
-    <div class="chat-msg-time">${msg.timestamp || ''}</div>
+    <div class="chat-msg-time">${escapeHtml(msg.timestamp)}</div>
   `;
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
@@ -1197,7 +1260,7 @@ async function uploadFile(file) {
 
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/upload/${state.roomId}`);
+    xhr.open('POST', `/api/upload/${encodeURIComponent(state.roomId)}`);
 
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) {
@@ -1269,12 +1332,12 @@ function appendFileItem(file) {
   const item = document.createElement('div');
   item.className = 'file-item file-new';
   item.innerHTML = `
-    <div class="file-icon">${icon}</div>
+    <div class="file-icon">${escapeHtml(icon)}</div>
     <div class="file-info">
       <div class="file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</div>
-      <div class="file-meta">${sizeStr} · ${file.own ? 'Sen' : escapeHtml(file.uploader)} · ${file.timestamp}</div>
+      <div class="file-meta">${escapeHtml(sizeStr)} · ${file.own ? 'Sen' : escapeHtml(file.uploader)} · ${escapeHtml(file.timestamp)}</div>
     </div>
-    <a class="file-download" href="/api/download/${file.file_id}" download="${escapeHtml(file.name)}" target="_blank">⬇ İndir</a>
+    <a class="file-download" href="/api/download/${encodeURIComponent(file.file_id)}?token=${encodeURIComponent(state.joinToken)}" download="${escapeHtml(file.name)}" target="_blank" rel="noopener">⬇ İndir</a>
   `;
   list.prepend(item);
 }
@@ -1330,14 +1393,18 @@ function leaveMeeting() {
   clearInterval(state.timerInterval);
 
   // Reset
+  if (state.ttsEnabled) toggleTTS();  // çeviri açıksa konuşma tanımayı kapat
+
   Object.assign(state, {
     localStream: null, screenStream: null, peers: {},
     roomId: null, peerId: null, ws: null,
     joinToken: null,
+    signalQueue: Promise.resolve(),
     wsReconnectAttempts: 0, wsReconnectTimer: null,
     recording: false, screenSharing: false,
     micEnabled: true, camEnabled: true,
     chatOpen: false, unreadMessages: 0,
+    pinnedPeerId: null, autoPinEnabled: true, speakingPeerId: null,
     meetingStartTime: null
   });
 
@@ -1377,7 +1444,7 @@ function updateParticipantCount() {
  * Oda davet bağlantısını (site adresi + /room/kod) panoya kopyalar ve bildirim gösterir.
  */
 function copyRoomId() {
-  const url = `${location.origin}/room/${state.roomId}`;
+  const url = `${location.origin}/room/${encodeURIComponent(state.roomId)}`;
   navigator.clipboard.writeText(url).then(() => showToast('Davet linki kopyalandı!'));
 }
 
@@ -1406,9 +1473,10 @@ function generateId(len = 8) {
 
 /**
  * Metindeki & < > " ' karakterlerini HTML kaçış dizilerine çevirir.
- * Kullanıcıdan gelen her metni innerHTML ile basmadan önce bu fonksiyondan geçirin. str metin olmalıdır (null verilirse hata olur).
+ * Kullanıcıdan gelen her metni innerHTML ile basmadan önce bu fonksiyondan geçirin. Metin olmayan değerler (null, sayı) metne çevrilir; null/undefined boş metin olur.
  */
 function escapeHtml(str) {
+  str = String(str ?? '');
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
@@ -1433,6 +1501,8 @@ const remote = {
 
 // Init remote control buttons
 function initRemoteControl() {
+  if (uzakKontrolOlaylariBagli) return;  // yeniden katılımda dinleyiciler çiftlenmez
+  uzakKontrolOlaylariBagli = true;
   document.getElementById('remoteBtn').addEventListener('click', openRemotePicker);
   document.getElementById('remotePickCancel').addEventListener('click', () => showModal('remotePickModal', false));
   document.getElementById('remoteDenyBtn').addEventListener('click', denyControlRequest);
@@ -1476,7 +1546,7 @@ function openRemotePicker() {
     const item = document.createElement('div');
     item.className = 'peer-list-item';
     item.innerHTML = `
-      <div class="peer-list-avatar">${peer.name.charAt(0).toUpperCase()}</div>
+      <div class="peer-list-avatar">${escapeHtml(peer.name.charAt(0).toUpperCase())}</div>
       <div class="peer-list-name">${escapeHtml(peer.name)}</div>
     `;
     item.addEventListener('click', () => {
@@ -1541,7 +1611,7 @@ function onControlApproved(sessionId) {
 
   // Connect control WebSocket
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const wsUrl = `${proto}://${location.host}/ws/control/${sessionId}/${state.peerId}?token=${encodeURIComponent(state.joinToken)}`;
+  const wsUrl = `${proto}://${location.host}/ws/control/${encodeURIComponent(sessionId)}/${encodeURIComponent(state.peerId)}?token=${encodeURIComponent(state.joinToken)}`;
   remote.controlWs = new WebSocket(wsUrl);
 
   remote.controlWs.onopen = () => console.log('Control WS open');
@@ -1597,8 +1667,8 @@ function onRemoteFrame(msg) {
 
   remote.lastFrameW = msg.width;
   remote.lastFrameH = msg.height;
-  canvas.width  = msg.width;
-  canvas.height = msg.height;
+  if (canvas.width !== msg.width) canvas.width = msg.width;
+  if (canvas.height !== msg.height) canvas.height = msg.height;
 
   connecting.style.display = 'none';
   remote.frameCount++;

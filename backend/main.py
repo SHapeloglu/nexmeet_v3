@@ -69,6 +69,10 @@ async def lifespan(_app: FastAPI):
             type(e).__name__, e,
         )
     yield
+    global _tts_http
+    if _tts_http is not None:
+        await _tts_http.aclose()
+        _tts_http = None
 
 FILE_TTL_SECONDS = 3600  # Dosyalar 1 saat sonra silinir (değiştirilebilir)
 
@@ -873,27 +877,56 @@ import httpx
 TTS_SERVICE_URL = os.getenv("TTS_SERVICE_URL", "")
 TTS_API_KEY = os.getenv("TTS_API_KEY", "")
 
+TTS_MAX_METIN = 2000                    # TTS servisindeki metin sınırıyla aynı tutulur (tts-service/metin.py)
+TTS_MAX_SES_BASE64 = 14 * 1024 * 1024   # base64 ses sınırı (≈10 MB ham ses)
+
+_tts_http: Optional[httpx.AsyncClient] = None
+
+
+def _tts_istemci() -> httpx.AsyncClient:
+    """Tüm TTS istekleri için paylaşılan httpx istemcisini döner (her istekte yeni bağlantı açmaz). Kapanışta lifespan kapatır."""
+    global _tts_http
+    if _tts_http is None:
+        _tts_http = httpx.AsyncClient()
+    return _tts_http
+
+
 async def _tts_istek(method: str, path: str, timeout: float, **kwargs):
     """TTS servisine istek at; hata/bozuk yanıtta anlamlı HTTP hatası dön."""
     if not TTS_SERVICE_URL:
         raise HTTPException(status_code=503, detail="TTS servisi yapılandırılmamış.")
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.request(
-                method, f"{TTS_SERVICE_URL}{path}",
-                headers={"x-api-key": TTS_API_KEY}, **kwargs,
-            )
+        response = await _tts_istemci().request(
+            method, f"{TTS_SERVICE_URL}{path}",
+            headers={"x-api-key": TTS_API_KEY}, timeout=timeout, **kwargs,
+        )
     except httpx.TimeoutException:
         raise HTTPException(status_code=504, detail="TTS servisi zaman aşımına uğradı.")
     except httpx.HTTPError:
         raise HTTPException(status_code=502, detail="TTS servisine ulaşılamadı.")
     if response.status_code >= 400:
-        logger.error(f"TTS {path} -> {response.status_code}: {response.text[:200]}")
+        logger.error(f"TTS {path} -> {response.status_code}")
         raise HTTPException(status_code=502, detail=f"TTS servisi hata verdi ({response.status_code}).")
     try:
         return response.json()
     except ValueError:
         raise HTTPException(status_code=502, detail="TTS servisi geçersiz yanıt döndü.")
+
+
+def _tts_girdi_denetle(data: dict, zorunlu_icerik: bool) -> None:
+    """TTS istek gövdesini servise göndermeden önce denetler: tür, boyut ve dil. Sorun varsa HTTPException fırlatır."""
+    metin_alani = data.get("text", "")
+    ses_alani = data.get("audio_base64", "")
+    if not isinstance(metin_alani, str) or not isinstance(ses_alani, str):
+        raise HTTPException(status_code=400, detail="Geçersiz istek.")
+    if len(metin_alani) > TTS_MAX_METIN:
+        raise HTTPException(status_code=413, detail=f"Metin çok uzun (en fazla {TTS_MAX_METIN} karakter).")
+    if len(ses_alani) > TTS_MAX_SES_BASE64:
+        raise HTTPException(status_code=413, detail="Ses kaydı çok büyük.")
+    if zorunlu_icerik and not (metin_alani or ses_alani):
+        raise HTTPException(status_code=400, detail="Ses ya da metin gerekli.")
+    if data.get("source_lang", "tr") != "tr" or data.get("target_lang", "en") != "en":
+        raise HTTPException(status_code=400, detail="Desteklenmeyen dil çifti.")
 
 
 @app.post("/api/tts/synthesize")
@@ -904,13 +937,14 @@ async def tts_synthesize(request: Request, data: dict):
     entry = validate_join_token(token)
     if not entry:
         raise HTTPException(status_code=401, detail="Geçersiz token.")
+    _tts_girdi_denetle(data, zorunlu_icerik=True)
     return await _tts_istek("POST", "/synthesize", 30.0, json={
         "audio_base64": data.get("audio_base64", ""),
         "text": data.get("text", ""),
         "peer_id": entry["peer_id"],
         "source_lang": data.get("source_lang", "tr"),
         "target_lang": data.get("target_lang", "en"),
-        "session_id": data.get("session_id"),
+        "session_id": str(data.get("session_id") or "")[:128],
     })
 
 @app.post("/api/tts/voice-profile")
@@ -921,9 +955,9 @@ async def tts_voice_profile(request: Request, data: dict):
     entry = validate_join_token(token)
     if not entry:
         raise HTTPException(status_code=401, detail="Geçersiz token.")
+    _tts_girdi_denetle(data, zorunlu_icerik=False)
     return await _tts_istek("POST", "/voice-profile", 60.0, json={
         "audio_base64": data.get("audio_base64", ""),
-        "text": data.get("text", ""),
         "peer_id": entry["peer_id"],
     })
 

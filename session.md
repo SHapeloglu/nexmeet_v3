@@ -204,3 +204,28 @@
 - Test hesabı ve sunucudaki geçici dizinler silinmedi.
 
 **Sıradaki adım:** DNS kaydı eklendiğinde doğrulama ve sıfırlama mailleri yeniden gönderilecek; test hesabı silme onayı.
+
+---
+
+## 2026-12-14 — Derin analiz: ağ, yükleme, TTS ve bağımlılık PR'ları
+
+**Yapılanlar:**
+- PR #26 (`fix/on-yuz-sinyal-hatalari`): sohbette XSS, geçmişli odaya katılma, dosya indirme, yeniden katılım, sinyal sırası. 79 test geçti.
+- PR #27 (`fix/ag-yukleme-guvenligi`): hız sınırı anahtarı sağdan `TRUSTED_PROXY_HOPS.` adresi (istemci sahte XFF ile aşamaz); uvicorn günlüklerinde `token=`/`key=` maskesi; e-posta bağlantıları `#token=` (URL parçası); güvenlik başlıkları; yükleme için Content-Length sınırı ve parça parça yazım; engelli uzantılara html/svg/mjs/lnk vb. eklendi. 80 test geçti.
+- PR #28 (`fix/tts-girdi-ve-eszamanlilik`): TTS `/synthesize` senkron ve `MODEL_KILIDI` ile sıralı; metin/ses/dil sınırları; "teşekkür" filtresi yalnız çok kısa parçada; konuşma metni loglanmıyor; backend paylaşılan httpx istemcisi. 83 test geçti.
+- PR #29 (`fix/bagimlilik-guvenlik-guncellemesi`): fastapi 0.115.0 → 0.168.0, starlette 1.10.0 (açık sabit), python-multipart 0.0.12 → 0.0.34. Starlette 0.38.6 için 1.3.1'e kadar düzelen çok sayıda kayıt vardı. 62 test geçti.
+- Birleşik deneme (#26 + #27 + #28 + #29, geçici `scratch/birlesik-deneme`): tek çakışma `backend/main.py` içinde, iki tarafın da eklediği bloklar (oda kodu regex'i ve log maskesi) birlikte tutuldu. 118 test geçti. Geçici branch silindi.
+- Sunucu test scripti (`sunucuda_test.sh`) artık `tts-service/` dizinini de kopyalıyor.
+
+**Kararlar / neden:**
+- Gerçek IP için uvicorn'un `FORWARDED_ALLOW_IPS` ayarına güvenilmedi; ham başlıktan sağdaki adres alınıyor. Böylece `*` kalsa bile hız sınırı sahte başlıkla aşılamaz.
+- Eşzamanlılık: model çıkarımı tek kilitle sıralandı (Whisper/Argos/Kokoro iş parçacığı güvenli değil varsayıldı).
+- Canlıya dağıtım yapılmadı; `main` birleşmedi. Canlı işlemler kullanıcı onayı bekliyor.
+
+**Açık sorunlar:**
+- `test_onayli_oturumda_hedef_ayrilinca_oturum_silinir` bir çalıştırmada başarısız, sonrakinde geçti: ws kapanışı ile sunucu temizliği arasında yarış. Ayrı düzeltme gerekli.
+- Canlı için yapılması gerekenler (onay bekliyor): `TRUSTED_PROXY_HOPS=1` ve `FORWARDED_ALLOW_IPS` daraltma (`nexmeet.env`), TTS imajının yeniden derlenmesi (`metin.py` kopyalanıyor), backend ve TTS imajlarının yeniden derlenmesi (bağımlılık yükseltmesi), nginx `log_format` ile sorgu dizgisini loglamama.
+- Gerçek ses sentezi (Whisper/Kokoro) gerçek modellerle test edilmedi; test ortamında yalnız backend ve metin yardımcıları var.
+- Tarayıcıda uçtan uca test (bağlantı tıklama, yükleme, sohbet) yapılmadı.
+
+**Sıradaki adım:** PR #26–#29 incelenip birleşme sırası onaylanacak (önerilen: #26, #27, #28, #29); ardından canlı değişiklik onayı; flaky test için ayrı düzeltme.

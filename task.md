@@ -2,6 +2,9 @@
 
 ## 🔜 Sıradaki
 
+- [ ] 🟠 **PR #26–#29 birleşmedi:** `fix/on-yuz-sinyal-hatalari` (#26), `fix/ag-yukleme-guvenligi` (#27), `fix/tts-girdi-ve-eszamanlilik` (#28), `fix/bagimlilik-guvenlik-guncellemesi` (#29). Her biri kendi branch'inde test edildi; birleşik denemede 118 test geçti. Birleşme onayı bekliyor.
+- [ ] 🟠 **Canlı değişiklik onayı (kullanıcı):** `nexmeet.env` içinde `TRUSTED_PROXY_HOPS=1` ve `FORWARDED_ALLOW_IPS` daraltma; `nexmeet` ve `nexmeet-tts` imajlarının yeniden derlenmesi; nginx `log_format` ile sorgu dizgisini loglamama.
+- [ ] 🟡 **Flaky test:** `test_onayli_oturumda_hedef_ayrilinca_oturum_silinir` ws kapanışı ile sunucu temizliği arasında yarış var; bir çalıştırmada başarısız oldu.
 - [ ] 🟠 **Ajan kopyaları ayrışmış:** `frontend/static/agent/agent.py` (indirilen kopya: `--key-file`, `NEXMEET_AGENT_KEY`, anahtar maskeleme) `agent/agent.py` kaynağından yeni; kaynak bu sürüme getirilmeli. 2026-10-18'deki "eşitlendi" notu artık geçerli değil. PR #24 (`fix/ajan-kopyalari-esitle`) açık; uçtan uca kontrol testinden sonra birleşecek.
 - [ ] 🟠 **Eski TURN alan adı geçmişte:** `TURN_URLS = 'turn:nexmeet.powerbi.com.tr:3478'` satırı eski commit'lerde duruyor. Parola ve IP'ler temizlendi, alan adı temizlenmedi. Karar bekliyor: geçmiş yeniden yazılıp zorla yüklensin mi?
 - [x] 2026-11-19 ✅ ~~**Kökteki `start.bat` eski kopya**~~ — kişisel Windows yolu içeriyordu; kullanıcı onayıyla silindi. Tek kopya `scripts/start.bat`.

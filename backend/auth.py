@@ -11,6 +11,7 @@ import asyncio
 import functools
 import hashlib
 import hmac
+import ipaddress
 import logging
 import os
 import re
@@ -28,14 +29,43 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 import db
 import mailer
 
 logger = logging.getLogger("nexmeet.auth")
 
-limiter = Limiter(key_func=get_remote_address)
+
+
+def istemci_ip(request: Request) -> str:
+    """
+    İsteği yapan gerçek istemci IP'sini döner (hız sınırı anahtarı ve oturum kaydı için).
+
+    Uvicorn FORWARDED_ALLOW_IPS=* ile X-Forwarded-For'un EN SOLDAKİ adresine güvenir; bu değeri istemci kendisi
+    yazabildiği için hız sınırı tek başlık değiştirilerek aşılabilir. Güvenilir ters vekil (nginx) başlığa gerçek
+    istemci adresini SAĞDAN ekler. Bu yüzden TRUSTED_PROXY_HOPS (varsayılan 1) kadar vekil sayılarak sağdan
+    N. adres alınır. Başlık yoksa ya da çözülemezse doğrudan bağlantı adresi (request.client.host) kullanılır.
+    """
+    dogrudan = request.client.host if request.client else "bilinmiyor"
+    try:
+        atlama = max(0, int(os.getenv("TRUSTED_PROXY_HOPS", "1")))
+    except ValueError:
+        atlama = 1
+    if atlama == 0:
+        return dogrudan
+    # Uvicorn'un proxy_headers katmanı request.client'ı zaten XFF'in en solundaki değerle değiştirdi; ham başlığı oku.
+    ham = request.headers.get("x-forwarded-for", "")
+    parcalar = [p.strip() for p in ham.split(",") if p.strip()]
+    if len(parcalar) < atlama:
+        return dogrudan
+    aday = parcalar[-atlama]
+    try:
+        return str(ipaddress.ip_address(aday))
+    except ValueError:
+        return dogrudan
+
+
+limiter = Limiter(key_func=istemci_ip)
 router = APIRouter()
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -157,7 +187,7 @@ def _parola_sahte_dogrula(parola: str) -> None:
 
 def _ip(request: Request) -> Optional[str]:
     """İsteği yapan istemcinin IP adresini döner (en çok 45 karakter, IPv6 için yeterli). İstemci bilinmiyorsa None döner."""
-    return request.client.host[:45] if request.client else None
+    return istemci_ip(request)[:45] if request.client else None
 
 
 def _oturum_ac(cur, user_id: int, ip: Optional[str], ua: str, simdi) -> str:
@@ -384,7 +414,7 @@ def _kayit_islem(ad: str, eposta: str, parola_hash: str, base: str) -> list:
         )
         if not _mail_kotasi_var(cur, eposta):
             return []
-        return [("dogrulama", mailer.dogrulama_postasi(eposta, ad, f"{base}/auth/dogrula?token={token}"))]
+        return [("dogrulama", mailer.dogrulama_postasi(eposta, ad, f"{base}/auth/dogrula#token={token}"))]
 
 
 @router.post("/api/auth/kayit")
@@ -427,7 +457,7 @@ def _dogrulama_tekrar_islem(eposta: str, base: str) -> list:
             "VALUES (%s, 'dogrulama', %s, %s)",
             (row["id"], token_hash, db.simdi() + timedelta(hours=DOGRULAMA_SAAT)),
         )
-        return [("dogrulama", mailer.dogrulama_postasi(eposta, row["display_name"], f"{base}/auth/dogrula?token={token}"))]
+        return [("dogrulama", mailer.dogrulama_postasi(eposta, row["display_name"], f"{base}/auth/dogrula#token={token}"))]
 
 
 @router.post("/api/auth/dogrulama-tekrar")
@@ -598,7 +628,7 @@ def _sifirlama_istek_islem(eposta: str, base: str) -> list:
             "VALUES (%s, 'sifirlama', %s, %s)",
             (row["id"], token_hash, db.simdi() + timedelta(hours=SIFIRLAMA_SAAT)),
         )
-        return [("sifirlama", mailer.sifirlama_postasi(eposta, row["display_name"], f"{base}/sifre-sifirla?token={token}"))]
+        return [("sifirlama", mailer.sifirlama_postasi(eposta, row["display_name"], f"{base}/sifre-sifirla#token={token}"))]
 
 
 @router.post("/api/auth/sifre-unuttum")

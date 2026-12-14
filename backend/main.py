@@ -9,6 +9,7 @@ import os
 import time
 import secrets
 import mimetypes
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Dict, Optional
@@ -47,10 +48,29 @@ BLOCKED_EXTENSIONS = {
     ".exe", ".bat", ".cmd", ".sh", ".ps1", ".msi",
     ".dll", ".so", ".dylib", ".bin", ".com", ".scr",
     ".vbs", ".js", ".jar", ".py", ".php", ".rb",
+    # Tarayıcıda betik çalıştırabilen / sistemde çalıştırılabilen ek türler
+    ".html", ".htm", ".xhtml", ".svg", ".mjs", ".hta", ".wsf", ".lnk", ".reg", ".apk", ".app", ".pif",
 }
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+_GIZLI_PARAM_RE = re.compile(r"((?:token|key)=)[^&\s\"']+", re.IGNORECASE)
+
+
+class TokenMaskeFiltresi(logging.Filter):
+    """Erişim günlüklerinde URL sorgusundaki token= ve key= değerlerini maskeler (join token, indirme token'ı, ajan anahtarı)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_GIZLI_PARAM_RE.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args)
+        if isinstance(record.msg, str):
+            record.msg = _GIZLI_PARAM_RE.sub(r"\1***", record.msg)
+        return True
+
+
+for _ad in ("uvicorn", "uvicorn.access", "uvicorn.error"):
+    logging.getLogger(_ad).addFilter(TokenMaskeFiltresi())
 
 
 @asynccontextmanager
@@ -101,6 +121,78 @@ async def veritabani_hatasi(_request: Request, exc: pymysql.MySQLError):
 
 
 app.include_router(auth.router)
+
+class GuvenlikBasliklari:
+    """Her HTTP yanıtına temel güvenlik başlıklarını ekler (zaten varsa dokunmaz). WebSocket'e karışmaz."""
+
+    SABIT = {
+        b"x-content-type-options": b"nosniff",
+        b"x-frame-options": b"DENY",
+        b"referrer-policy": b"no-referrer",
+        b"permissions-policy": b"camera=(self), microphone=(self), display-capture=(self), geolocation=()",
+    }
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        https = scope.get("scheme") == "https" or any(
+            k == b"x-forwarded-proto" and v.split(b",")[0].strip() == b"https" for k, v in scope.get("headers", [])
+        )
+
+        async def send_ek(mesaj):
+            if mesaj["type"] == "http.response.start":
+                basliklar = list(mesaj.get("headers", []))
+                mevcut = {k.lower() for k, _ in basliklar}
+                for k, v in self.SABIT.items():
+                    if k not in mevcut:
+                        basliklar.append((k, v))
+                if https and b"strict-transport-security" not in mevcut:
+                    basliklar.append((b"strict-transport-security", b"max-age=31536000"))
+                mesaj = {**mesaj, "headers": basliklar}
+            await send(mesaj)
+
+        await self.app(scope, receive, send_ek)
+
+
+class YuklemeBoyutSiniri:
+    """
+    /api/upload/ isteklerinde gövde okunmadan önce Content-Length'i denetler. Starlette çok parçalı gövdeyi
+    işleyiciden ÖNCE tamamen ayrıştırdığı için bu denetim olmadan çok büyük bir gövde diske/belleğe yazılırdı.
+    Content-Length yoksa (parçalı aktarım) 411 döner; tarayıcının FormData yüklemesi her zaman uzunluk gönderir.
+    """
+
+    PAYLASIM = 1024 * 1024  # çok parçalı sınır/alan başlıkları için pay
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"].startswith("/api/upload/"):
+            uzunluk = None
+            for k, v in scope.get("headers", []):
+                if k == b"content-length":
+                    try:
+                        uzunluk = int(v)
+                    except ValueError:
+                        uzunluk = -1
+            if uzunluk is None or uzunluk < 0:
+                yanit = JSONResponse({"detail": "Content-Length gerekli."}, status_code=411)
+                await yanit(scope, receive, send)
+                return
+            if uzunluk > MAX_FILE_SIZE + self.PAYLASIM:
+                yanit = JSONResponse(
+                    {"detail": f"Dosya çok büyük (max {MAX_FILE_SIZE // 1024 // 1024} MB)"}, status_code=413)
+                await yanit(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(YuklemeBoyutSiniri)
+app.add_middleware(GuvenlikBasliklari)
 
 # ─── CORS (production'da * yasak) ────────────────────────────────────────────
 app.add_middleware(
@@ -353,23 +445,36 @@ async def upload_file(
         raise HTTPException(status_code=401, detail="Geçersiz veya süresi dolmuş token.")
     uploader_name = entry["name"]
 
-    content = await file.read()
-
-    if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(status_code=413, detail=f"Dosya çok büyük (max {MAX_FILE_SIZE // 1024 // 1024} MB)")
-
-    safe_name = validate_file(file.filename or "file", file.content_type or "", content)
+    # Uzantı, gövde okunmadan önce doğrulanır
+    safe_name = validate_file(file.filename or "file", file.content_type or "", b"")
 
     file_id   = str(uuid.uuid4())
     save_path = str(UPLOADS_DIR / f"{file_id}_{safe_name}")
 
-    async with aiofiles.open(save_path, "wb") as f:
-        await f.write(content)
+    # Parça parça diske yaz; sınır aşılırsa yarım dosyayı sil. Tüm dosya belleğe alınmaz.
+    boyut = 0
+    try:
+        async with aiofiles.open(save_path, "wb") as f:
+            while True:
+                parca = await file.read(1024 * 1024)
+                if not parca:
+                    break
+                boyut += len(parca)
+                if boyut > MAX_FILE_SIZE:
+                    raise HTTPException(
+                        status_code=413, detail=f"Dosya çok büyük (max {MAX_FILE_SIZE // 1024 // 1024} MB)")
+                await f.write(parca)
+    except BaseException:
+        try:
+            os.unlink(save_path)
+        except OSError:
+            pass
+        raise
 
     meta = {
         "file_id":   file_id,
         "name":      safe_name,
-        "size":      len(content),
+        "size":      boyut,
         "type":      file.content_type or "application/octet-stream",
         "uploader":  uploader_name,
         "peer_id":   peer_id,
@@ -383,13 +488,13 @@ async def upload_file(
         "type":      "file-shared",
         "file_id":   file_id,
         "name":      safe_name,
-        "size":      len(content),
+        "size":      boyut,
         "mime_type": meta["type"],
         "uploader":  uploader_name,
         "timestamp": meta["timestamp"],
     })
 
-    logger.info(f"File uploaded: {safe_name} ({len(content)} bytes) by {uploader_name} in {room_id}")
+    logger.info(f"File uploaded: {safe_name} ({boyut} bytes) by {uploader_name} in {room_id}")
     # Otomatik silme zamanlayıcısı
     asyncio.create_task(auto_delete_file(file_id, save_path, FILE_TTL_SECONDS))
     return {"file_id": file_id, "name": safe_name, "ttl": FILE_TTL_SECONDS}

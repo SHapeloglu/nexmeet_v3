@@ -50,7 +50,7 @@ def son_mail_metni():
 
 def son_token(tur="dogrulama"):
     yol = "auth/dogrula" if tur == "dogrulama" else "sifre-sifirla"
-    eslesme = re.search(re.escape(yol) + r"\?token=([A-Za-z0-9_\-]+)", son_mail_metni())
+    eslesme = re.search(re.escape(yol) + r"[?#]token=([A-Za-z0-9_\-]+)", son_mail_metni())
     assert eslesme, "Mailde bağlantı bulunamadı"
     return eslesme.group(1)
 

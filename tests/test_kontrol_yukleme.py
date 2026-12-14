@@ -61,7 +61,7 @@ def _oturum_ac(c):
     """Bir hesap oluşturur, e-postasını doğrular ve giriş yapar (istemci çerezi taşır)."""
     r = c.post("/api/auth/kayit", json={"ad_soyad": AD, "eposta": EPOSTA, "parola": PAROLA})
     assert r.status_code == 200, r.text
-    eslesme = re.search(r"auth/dogrula\?token=([A-Za-z0-9_\-]+)", _son_mail_metni())
+    eslesme = re.search(r"auth/dogrula[?#]token=([A-Za-z0-9_\-]+)", _son_mail_metni())
     assert eslesme, "Mailde doğrulama bağlantısı bulunamadı"
     assert c.post("/api/auth/dogrula", json={"token": eslesme.group(1)}).status_code == 200
     r = c.post("/api/auth/giris", json={"eposta": EPOSTA, "parola": PAROLA})

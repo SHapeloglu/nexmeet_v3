@@ -30,6 +30,20 @@
   }
 
   /**
+   * E-posta bağlantısındaki token'ı okur. Yeni bağlantılar token'ı URL parçasında (#token=...) taşır: parça sunucuya,
+   * erişim günlüklerine ve Referer başlığına gitmez. Daha önce gönderilmiş eski bağlantılar (?token=...) da çalışır.
+   * Okuduktan sonra adres çubuğundaki token silinir (geçmişte ve ekran görüntüsünde kalmasın). Yoksa null döner.
+   */
+  function tokenOku() {
+    const parca = new URLSearchParams(location.hash.replace(/^#/, '')).get('token');
+    const token = parca || parametre('token');
+    if (token && window.history && history.replaceState) {
+      history.replaceState(null, '', location.pathname);
+    }
+    return token;
+  }
+
+  /**
    * Sayfadaki mesaj kutusuna metin yazar ve rengini belirler.
    * tur: 'hata' (varsayılan), 'basari' veya 'uyari'. metin boşsa kutu gizlenir.
    * Düz metin olarak yazılır (textContent), bu yüzden HTML yorumlanmaz.
@@ -137,7 +151,7 @@
   // ── E-posta doğrulama (sayfa açılınca otomatik gönderilir; e-posta tarayıcıları bağlantıyı tüketmez) ──
   const dogrulaMesaj = document.getElementById('dogrulaMesaj');
   if (dogrulaMesaj) {
-    const token = parametre('token');
+    const token = tokenOku();
     const sonuc = document.getElementById('dogrulaSonuc');
     (async () => {
       if (!token) {
@@ -173,7 +187,7 @@
   if (sifreSifirlaForm) {
     const mesajEl = document.getElementById('mesaj');
     const btn = document.getElementById('sifirlaBtn');
-    const token = parametre('token');
+    const token = tokenOku();
     sifreSifirlaForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const p1 = sifreSifirlaForm.parola.value;

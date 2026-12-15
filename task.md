@@ -4,7 +4,8 @@
 
 - [ ] 🟠 **Dış DNS kaydı (kullanıcı işlemi):** `nexmeet.powerbiegitimi.com` için Wix DNS'te A kaydı eklenmeli. Eklendikten sonra doğrulama ve sıfırlama mailleri yeniden gönderilip bağlantılar tarayıcıda denenecek.
 - [ ] 🟠 **Tarayıcıda uçtan uca test:** giriş, toplantı, yükleme, sohbet, TTS. Sunucu tarafı duman testi 2026-12-15'te geçti.
-- [ ] 🟡 **nginx günlük izni:** `/var/log/nginx/nexmeet_access.log` 644 root; diğer günlükler 640 www-data:adm. Sıkılaştırma onay bekliyor.
+- [x] 2026-12-15 ✅ ~~**nginx günlük izni**~~ — `nexmeet_access.log` 640 www-data:adm yapıldı; yazma doğrulandı.
+- [ ] 🟠 **Canlı konteynerler durmuş:** `nexmeet` ve `nexmeet-tts` 2026-12-15 00:05'ten beri kapalı (temiz kapanış, AutoSleep). Başlatılmadı. DNS ve tarayıcı testinden önce ilk istekle uyanıp uyanmadığı kontrol edilecek.
 - [ ] 🟡 **Flaky test:** `test_onayli_oturumda_hedef_ayrilinca_oturum_silinir` ws kapanışı ile sunucu temizliği arasında yarış var; bir çalıştırmada başarısız oldu.
 - [ ] 🟠 **Ajan kopyaları ayrışmış:** `frontend/static/agent/agent.py` (indirilen kopya: `--key-file`, `NEXMEET_AGENT_KEY`, anahtar maskeleme) `agent/agent.py` kaynağından yeni; kaynak bu sürüme getirilmeli. 2026-10-18'deki "eşitlendi" notu artık geçerli değil. PR #24 (`fix/ajan-kopyalari-esitle`) açık; uçtan uca kontrol testinden sonra birleşecek.
 - [ ] 🟠 **Eski TURN alan adı geçmişte:** `TURN_URLS = 'turn:nexmeet.powerbi.com.tr:3478'` satırı eski commit'lerde duruyor. Parola ve IP'ler temizlendi, alan adı temizlenmedi. Karar bekliyor: geçmiş yeniden yazılıp zorla yüklensin mi?
@@ -41,8 +42,9 @@ Canlı dağıtım Docker Compose (`/opt/nexmeet`); repo ile sunucu arasındaki f
 - [x] (e) 2026-11-19 canlıya dağıtım (main `3324510`, `nexmeet:2026-11-19`). Canlı artık main ile aynı kodu çalıştırıyor.
 - [x] (f) 2026-12-15 canlıya dağıtım: PR #26–#30 main'de; `nexmeet` ve `nexmeet-tts` yeniden derlendi (rollback etiketleri `*:rollback-2026-12-15`); `nexmeet.env` içinde `TRUSTED_PROXY_HOPS=1`; nginx `nexmeet_gizli` log biçimi (sorgu dizgisi kaydedilmiyor).
 - [ ] 🟠 **Uçtan uca kontrol testi:** Uzak masaüstü akışı (gerçek ajan + iki tarayıcı) canlıda denenmedi. Kod düzeyinde ve birim testleriyle doğrulandı.
-- [ ] 🟡 **Sunucu temizliği:** `/opt/nexmeet/yedek-20261119/` ve `rollback` imajları (`nexmeet:rollback-2026-10-21`, `-2026-11-08`, `-2026-11-09`, `nexmeet:rollback-2026-12-15`, `nexmeet-tts:rollback-2026-12-15`) tutuluyor; yeni sürüm doğrulandıktan sonra silme kararı verilecek. Disk %93 dolu.
-- [ ] 🟡 **Test hesabı temizliği:** canlıdaki test kullanıcısı ve sunucudaki `/tmp/nm-mailtest-*` ve `/tmp/nm-verify.log` geçici dosyaları (içinde geçici parola dosyası var) kullanıcı onayıyla silinecek.
+- [ ] 🟡 **Sunucu temizliği:** `/opt/nexmeet/yedek-20261119/` tutuluyor. `nexmeet:2026-11-19` imajı da geri dönüş için duruyor. Silme kararı yeni sürüm doğrulandıktan sonra verilecek. Disk %93 dolu.
+- [x] 2026-12-15 ✅ ~~**Test hesabı temizliği**~~ — 2026-11-19 test kullanıcısı ve bağlı oturum/doğrulama kayıtları silindi; `/tmp/nm-mailtest-*` ve `/tmp/nm-verify.log` kaldırıldı. `mail_log` kayıtları bilerek duruyor.
+- [x] 2026-12-15 ✅ ~~**Rollback imajları**~~ — `nexmeet:rollback-2026-12-15` ve `nexmeet-tts:rollback-2026-12-15` etiketleri silindi. Eski `rollback-2026-10-21/11-08/11-09` etiketleri sunucuda zaten yoktu.
 
 ## 🚧 Devam Eden
 

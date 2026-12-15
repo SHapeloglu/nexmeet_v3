@@ -229,3 +229,32 @@
 - Tarayıcıda uçtan uca test (bağlantı tıklama, yükleme, sohbet) yapılmadı.
 
 **Sıradaki adım:** PR #26–#29 incelenip birleşme sırası onaylanacak (önerilen: #26, #27, #28, #29); ardından canlı değişiklik onayı; flaky test için ayrı düzeltme.
+
+## 2026-12-15 — PR #26–#30 birleşti, canlıya dağıtım ve nginx log biçimi
+
+**Yapılanlar:**
+- PR #26 (`fix/on-yuz-sinyal-hatalari`), #27 (`fix/ag-yukleme-guvenligi`), #28 (`fix/tts-girdi-ve-eszamanlilik`), #29 (`fix/bagimlilik-guvenlik-guncellemesi`), #30 (`docs/yeni-prler-ve-env-notlari`) main'e birleşti. Birleşme sırası kullanıcı onayıyla #26, #27, #28, #29, #30 idi.
+- Birleşme döngüsü #27 başarısız olduğunda durmadı; #28, #29, #30 önce birleşti. Bu sapma kullanıcıya bildirildi. #27 çakışması (`backend/main.py`, log maskesi ile oda kodu regex'i) iki bloğu birlikte tutarak çözüldü, testten sonra birleşti.
+- `.env.example` içindeki bozuk bir yorum satırı düzeltildi.
+- Canlı ortam (kullanıcı onaylı adımlar):
+  - `nexmeet.env` yedeklendi; `TRUSTED_PROXY_HOPS=1` eklendi, `FORWARDED_ALLOW_IPS` daraltıldı. Değerler kayıtta yer almıyor.
+  - `/opt/nexmeet` içindeki kaynak ve TTS dosyaları main'den alındı; `Dockerfile.tts` `tts/` dizinini kopyalayacak şekilde düzeltildi. Yedekler `*.yedek-20261215` olarak duruyor.
+  - Eski imajlar geri dönüş için etiketlendi: `nexmeet:rollback-2026-12-15`, `nexmeet-tts:rollback-2026-12-15`. `nexmeet-tts:latest` (3 hafta önceki) silinmedi, yeniden etiketlendi.
+  - `nexmeet` ve `nexmeet-tts` yeniden derlendi ve başlatıldı. Duman testi geçti: sağlık ucu, güvenlik başlıkları, giriş sayfası 200, doğrulama hatası 400, TTS yetkisiz istek 401; loglarda hata yok.
+- nginx: `/etc/nginx/conf.d/nexmeet-log.conf` ile sorgu dizgisini kaydetmeyen `nexmeet_gizli` biçimi eklendi; site yapılandırmasına `nexmeet_access.log` satırı eklendi. AutoSleep günlüğü değişmedi. `nginx -t` geçti, yeniden yüklendi. Eski döndürülmüş günlüklerde `token=` eşleşmesi yok.
+
+**Kararlar / neden:**
+- Gerçek istemci IP'si için `FORWARDED_ALLOW_IPS` yerine sağdan `TRUSTED_PROXY_HOPS` kullanıldı; böylece `FORWARDED_ALLOW_IPS` geniş kalsa da hız sınırı sahte başlıkla aşılamaz.
+- Eski imaj silinmedi; yeni sürüm doğrulanana kadar geri dönüş olarak tutuluyor.
+
+**Açık sorunlar:**
+- `nexmeet.powerbiegitimi.com` için dış DNS kaydı hâlâ yok. Yerel çözümleme 192.168.1.1 veriyor; 8.8.8.8 ve 1.1.1.1 yanıt vermedi. Wix DNS'te A kaydı eklenmeli.
+- Tarayıcıda uçtan uca test (giriş, toplantı, yükleme, sohbet, TTS) yapılmadı.
+- Gerçek Whisper/Kokoro sentezi test edilmedi.
+- Flaky test (`test_onayli_oturumda_hedef_ayrilinca_oturum_silinir`) düzeltilmedi.
+- `/var/log/nginx/nexmeet_access.log` izni 644 (root); diğer nginx günlükleri 640 www-data:adm. Sıkılaştırma onay bekliyor.
+- Diğer nginx sitelerinde sorgu dizgisi hâlâ kaydediliyor.
+- Test hesabı ve sunucudaki `/tmp/nm-*` geçici dosyaları silinmedi.
+- Rollback imajları (`*:rollback-2026-12-15`, `nexmeet:2026-11-19`) silinmedi; sunucu diski %93 dolu, yaklaşık 14 GB boş.
+
+**Sıradaki adım:** DNS A kaydı eklendikten sonra doğrulama ve sıfırlama mailleri yeniden gönderilip bağlantılar tarayıcıda denenecek; ardından test hesabı ve rollback imajı temizliği için onay alınacak.

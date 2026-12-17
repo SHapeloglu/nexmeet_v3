@@ -300,3 +300,19 @@
 - Bilinen açıklar: mail kotası yarışı (B4), parola sıfırlama yanıt metni, flaky test.
 
 **Sıradaki adım:** Tarayıcıda ana sayfayı açıp konsolda CSP hatası olup olmadığını ve sesli çeviri ile ajan kopyalama düğmelerini kontrol etmek.
+
+## 2026-12-17 (ek) — Env yedeklerinin yerel yedeği ve sunucudan silinmesi
+
+**Yapılanlar:**
+- `/opt/nexmeet` altındaki iki eski `nexmeet.env` yedeği (`nexmeet.env.yedek-20261215`, `nexmeet.env.yedek-20261217-0940`) yerel makinenin D: sürücüsüne alındı: `D:\nexmeet-yedek\20261217\`. Her iki dosyanın SHA-256 özetleri sunucudakiyle eşleşti.
+- Doğrulamadan sonra sunucudaki iki yedek kopya silindi. Canlı `nexmeet.env` dokunulmadı.
+
+**Kararlar / neden:**
+- Yedekler gerçek parola ve anahtar içerdiği için sunucuda tutulmadı; yalnızca yerel yedek kaldı. Değerler bu kayda yazılmadı.
+- D: sürücüsündeki dosyalar Windows üzerinden erişildiği için Linux izni 600 olarak korunamadı; dosyaları paylaşılan bir yerde tutmayın.
+
+**Açık sorunlar:**
+- `nexmeet` ve `nexmeet-tts` konteynerleri 4 dakika önce AutoSleep ile durdu (temiz kapanış). Yeni alan adına gelen ilk istek uyandırır; uyandırma yolu bu oturumda eklendi, gerçek bir istekle henüz denenmedi.
+- Etiketsiz eski imajlar ve `nexmeet:2026-11-19` hâlâ duruyor.
+
+**Sıradaki adım:** Tarayıcıda CSP kontrolü ve yeni adrese gelen bir isteğin konteynerleri uyandırdığının doğrulanması.

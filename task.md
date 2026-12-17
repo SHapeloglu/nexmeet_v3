@@ -2,16 +2,15 @@
 
 ## 🔜 Sıradaki
 
-- [ ] 🟠 **Dış DNS kaydı (kullanıcı işlemi):** `nexmeet.powerbiegitimi.com` için Wix DNS'te A kaydı eklenmeli. Eklendikten sonra doğrulama ve sıfırlama mailleri yeniden gönderilip bağlantılar tarayıcıda denenecek.
-- [ ] 🟠 **Tarayıcıda uçtan uca test:** giriş, toplantı, yükleme, sohbet, TTS. Sunucu tarafı duman testi 2026-12-15'te geçti.
+- [x] 2026-12-17 ✅ ~~**Alan adı değişikliği**~~ — canlı adres `nexmeet.powerbi.com.tr` (DNS A kaydı eklendi). `PUBLIC_BASE_URL` ve `ALLOWED_ORIGINS` yeni adrese çevrildi, konteynerler başlatıldı, duman testi geçti.
+- [ ] 🟠 **Yeni adla mail testi:** doğrulama ve sıfırlama mailleri yeni bağlantılarla gönderilip tarayıcıda denenecek.
+- [ ] 🟠 **Tarayıcıda uçtan uca test (yeni adres):** giriş, toplantı, yükleme, sohbet, TTS. Sunucu tarafı duman testi 2026-12-15'te geçti.
 - [x] 2026-12-15 ✅ ~~**nginx günlük izni**~~ — `nexmeet_access.log` 640 www-data:adm yapıldı; yazma doğrulandı.
-- [ ] 🟠 **Canlı konteynerler durmuş:** `nexmeet` ve `nexmeet-tts` 2026-12-15 00:05'ten beri kapalı (temiz kapanış, AutoSleep). Başlatılmadı. DNS ve tarayıcı testinden önce ilk istekle uyanıp uyanmadığı kontrol edilecek.
 - [ ] 🟡 **Flaky test:** `test_onayli_oturumda_hedef_ayrilinca_oturum_silinir` ws kapanışı ile sunucu temizliği arasında yarış var; bir çalıştırmada başarısız oldu.
 - [ ] 🟠 **Ajan kopyaları ayrışmış:** `frontend/static/agent/agent.py` (indirilen kopya: `--key-file`, `NEXMEET_AGENT_KEY`, anahtar maskeleme) `agent/agent.py` kaynağından yeni; kaynak bu sürüme getirilmeli. 2026-10-18'deki "eşitlendi" notu artık geçerli değil. PR #24 (`fix/ajan-kopyalari-esitle`) açık; uçtan uca kontrol testinden sonra birleşecek.
 - [ ] 🟠 **Eski TURN alan adı geçmişte:** `TURN_URLS = 'turn:nexmeet.powerbi.com.tr:3478'` satırı eski commit'lerde duruyor. Parola ve IP'ler temizlendi, alan adı temizlenmedi. Karar bekliyor: geçmiş yeniden yazılıp zorla yüklensin mi?
 - [x] 2026-11-19 ✅ ~~**Kökteki `start.bat` eski kopya**~~ — kişisel Windows yolu içeriyordu; kullanıcı onayıyla silindi. Tek kopya `scripts/start.bat`.
 - [ ] 🟠 **Mail teslimi ve bağlantılar test edilmedi:** canlıda SMTP ile doğrulama ve sıfırlama mailleri gönderildi (2026-11-19, `mail_log` kayıtları). Mailin kutuya ulaştığı ve bağlantıların açıldığı henüz doğrulanmadı; bağlantılar DNS kaydı eklenmediği için açılamadı ve süreleri dolmuş olabilir. Bkz. DNS maddesi.
-- [ ] 🟠 **Dış DNS kaydı yok:** `nexmeet.powerbiegitimi.com` için A kaydı Wix DNS'te eklenmemiş (2026-12-15'te public resolver'lar yanıt vermedi). Kayıt eklenince doğrulama ve sıfırlama mailleri yeniden gönderilip bağlantılar tarayıcıda denenecek.
 - [ ] 🟡 **Parola sıfırlama yanıt metni yanlış:** `POST /api/auth/sifre-unuttum` "Doğrulama e-postası gönderildi (kayıtlıysa)." diyor; sıfırlama metni olmalı. Kod düzeltmesi bekliyor.
 - [x] 2026-11-09 ✅ ~~**Git geçmişinde kişisel veri ve eski TURN parolası**~~ — `uploads/` (özgeçmiş PDF/JPG), eski TURN parolası ve eski public IP'ler tüm dallardan çıkarıldı; `git filter-repo` ile yeniden yazıldı ve zorla yüklendi. Yedek: yerelde ayna klon (`~/nexmeet-backup-20261109-2321-mirror.git`).
 - [x] 2026-11-09 ✅ ~~**TURN fiilen yok**~~ — sabit kullanıcı/şifre `app.js`'ten kaldırıldı (PR #7); yalnız STUN kullanılıyor. Coturn kurulumu `backlog.md`'de.

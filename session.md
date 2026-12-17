@@ -258,3 +258,24 @@
 - Rollback imajları (`*:rollback-2026-12-15`, `nexmeet:2026-11-19`) silinmedi; sunucu diski %93 dolu, yaklaşık 14 GB boş.
 
 **Sıradaki adım:** DNS A kaydı eklendikten sonra doğrulama ve sıfırlama mailleri yeniden gönderilip bağlantılar tarayıcıda denenecek; ardından test hesabı ve rollback imajı temizliği için onay alınacak.
+
+## 2026-12-17 — Canlı alan adı `nexmeet.powerbi.com.tr` olarak değiştirildi
+
+**Yapılanlar:**
+- Kullanıcı `nexmeet.powerbi.com.tr` için DNS A kaydını ekledi; 8.8.8.8 ve 1.1.1.1 `95.111.242.96` döndürdü. `nexmeet.powerbiegitimi.com` ise hâlâ NXDOMAIN.
+- Sertifika zaten vardı: `yeni-domainler2-20261110` lineage'i bu adı içeriyor, 2027-02-08'e kadar geçerli. Yeni sertifika alınmadı.
+- Bu ada ait `nexmeet-powerbi` vhost'u (kayıt tarihi 2026-11-10) eskiden 301 ile `nexmeet.powerbiegitimi.com`'a yönlendiriyordu. Yönlendirme kaldırıldı; aynı uygulama konumları (AutoSleep uyandırma, log biçimleri, 50 MB) eklendi. Yedek: `/root/nexmeet-powerbi.yedek-20261217-0940`.
+- `nexmeet.env` içinde `PUBLIC_BASE_URL` ve `ALLOWED_ORIGINS` yeni adrese çevrildi. Yedek: `nexmeet.env.yedek-20261217-0940`. Değerler kayda yazılmadı.
+- `docker compose up -d` ile `nexmeet` ve `nexmeet-tts` yeniden oluşturuldu ve başlatıldı (2 gündür kapalıydı).
+- Duman testi (nginx üzerinden, yeni ad): `/api/saglik` 200, `/giris` 200, `/` giriş sayfasına 302, HSTS ve X-Frame-Options başlıkları var; TLS sertifikası yeni adla eşleşiyor. Uygulama logunda hata yok.
+- Belgeler (README, architect.md, CLAUDE.md) yeni adla güncellendi.
+
+**Kararlar / neden:**
+- Eski ad (`nexmeet.powerbiegitimi.com`) DNS'te olmadığı için artık sunulmuyor; nginx'teki eski vhost ve sertifika olduğu gibi duruyor, silinmedi.
+
+**Açık sorunlar:**
+- Doğrulama ve sıfırlama maillerinin yeni bağlantılarla kutuya ulaşması ve tarayıcıda açılması henüz test edilmedi.
+- Tarayıcıda uçtan uca test (giriş, toplantı, yükleme, sohbet, TTS) yapılmadı.
+- `nexmeet.env` yedeği `nexmeet.env.yedek-20261217-0940` sunucuda duruyor; test bitince silinebilir.
+
+**Sıradaki adım:** Yeni adresten bir doğrulama ve sıfırlama maili gönderip bağlantıları tarayıcıda denemek.

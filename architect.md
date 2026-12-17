@@ -7,7 +7,7 @@ Tarayıcı (frontend/*.html + static/js/app.js, auth.js, hesabim.js)
   │ 2) WS /ws/{room}/{peer}  (sinyalizasyon, chat, durum)
   │ 3) WebRTC P2P (medya; yalnız STUN — TURN yok)
   ▼
-nginx (nexmeet.powerbiegitimi.com) → FastAPI backend/main.py + auth.py (Docker konteyneri nexmeet, 127.0.0.1:8009)
+nginx (nexmeet.powerbi.com.tr) → FastAPI backend/main.py + auth.py (Docker konteyneri nexmeet, 127.0.0.1:8009)
   ├─ /api/upload/{room}, /api/download/{file_id}?token, /api/room/{room}/files  → uploads/ (TTL 1 saat)
   ├─ WS /ws/agent/{agent_id}?session_id&key      ← uzak kontrol ajanı (agent.py, kontrol edilen PC). Anahtar URL'de taşınır; sunucu/proxy erişim logları anahtarı kaydedebilir (bilinen risk; tek kullanımlık ve kısa ömürlü)
   ├─ WS /ws/control/{session}/{controller_peer}  ← kontrol eden tarayıcı

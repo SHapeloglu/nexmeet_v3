@@ -1123,28 +1123,6 @@ async def tts_synthesize(request: Request, data: dict):
         "session_id": str(data.get("session_id") or "")[:128],
     })
 
-@app.post("/api/tts/voice-profile")
-@limiter.limit("5/minute")
-async def tts_voice_profile(request: Request, data: dict):
-    """Kişinin kendi sesinden ses profili çıkarmak için TTS servisine istek atar. İşlem ağır olduğundan dakikada 5 istekle sınırlıdır ve zaman aşımı 60 saniyedir. Canlı kurulumda ses klonlama kullanılmıyor; bu ucun servis tarafında karşılığı olmayabilir."""
-    token = data.get("token", "")
-    entry = validate_join_token(token)
-    if not entry:
-        raise HTTPException(status_code=401, detail="Geçersiz token.")
-    _tts_girdi_denetle(data, zorunlu_icerik=False)
-    return await _tts_istek("POST", "/voice-profile", 60.0, json={
-        "audio_base64": data.get("audio_base64", ""),
-        "peer_id": entry["peer_id"],
-    })
-
-@app.get("/api/tts/voice-profile/status")
-async def tts_voice_profile_status(request: Request, token: str):
-    """Ses profilinin hazır olup olmadığını TTS servisinden sorgular. Profil yalnız token sahibinin peer_id değerine göre aranır."""
-    entry = validate_join_token(token)
-    if not entry:
-        raise HTTPException(status_code=401, detail="Geçersiz token.")
-    return await _tts_istek("GET", f"/voice-profile/{entry['peer_id']}", 10.0)
-
 app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR / "static")), name="static")
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
 

@@ -13,7 +13,7 @@ nginx (nexmeet.powerbi.com.tr) → FastAPI backend/main.py + auth.py (Docker kon
   ├─ WS /ws/control/{session}/{controller_peer}  ← kontrol eden tarayıcı
   ├─ /api/control/request|respond|stop           ← izin akışı
   ├─ /api/auth/*, /giris, /kayit, /hesabim …     → MySQL (db.py, veritabanı nexmeet) + SMTP (mailer.py)
-  └─ /api/tts/synthesize, /api/tts/voice-profile[/status] ──HTTP X-API-Key──► nexmeet-tts (Docker konteyneri)
+  └─ /api/tts/synthesize ──HTTP X-API-Key──► nexmeet-tts (Docker konteyneri)
                                                                                faster-whisper tiny (STT, CPU)
                                                                                → Argos Translate (TR→EN, yerel CTranslate2)
                                                                                → Kokoro ONNX (TTS, af_heart)

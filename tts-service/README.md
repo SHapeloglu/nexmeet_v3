@@ -7,7 +7,7 @@ Bu klasör yalnızca kaynak kodu içerir. Büyük model dosyaları repoda **yokt
 
 - `kokoro-v1.0.onnx`, `voices-v1.0.bin`: Kokoro ONNX model ve ses dosyaları
 - `models/translate-tr_en-1_5/`: Argos TR→EN çeviri modeli
-- `voice_profiles/`, `hf/`: çalışma zamanı verileri (Whisper önbelleği, vb.)
+- `hf/`: çalışma zamanı verileri (Whisper önbelleği, vb.)
 
 Ortam değişkeni: `API_KEY` (zorunlu; yoksa servis başlamaz). Değer repoya yazılmaz; konteynerde `tts.env` ile verilir.
 

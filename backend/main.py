@@ -340,8 +340,35 @@ class ConnectionManager:
         self.peer_names: Dict[str, str] = {}
         # Son 50 sohbet mesajını oda bazında sakla
         self.chat_history: Dict[str, list] = {}
+        # Ev sahibi (oda -> peer_id), kilitli odalar, katılımcı hesapları ve oda başına çıkarılan hesaplar.
+        self.hosts: Dict[str, str] = {}
+        self.locked_rooms: set = set()
+        self.peer_users: Dict[str, Dict[str, Optional[int]]] = {}
+        # Çıkarılan hesaplar: oda -> {user_id: süre_sonu}. Oda boşalsa da yasak süresi dolana kadar geçerli.
+        self.banned: Dict[str, Dict[int, float]] = {}
 
-    async def connect(self, websocket: WebSocket, room_id: str, peer_id: str, name: str) -> bool:
+    def host_of(self, room_id: str) -> Optional[str]:
+        """Odanın ev sahibi peer_id değerini döner; yoksa None."""
+        return self.hosts.get(room_id)
+
+    def ensure_host(self, room_id: str, peer_id: str) -> None:
+        """Odada geçerli bir ev sahibi yoksa bu peer'i ev sahibi yapar (ilk katılan)."""
+        mevcut = self.hosts.get(room_id)
+        if mevcut is None or mevcut not in self.rooms.get(room_id, {}):
+            self.hosts[room_id] = peer_id
+
+    def promote_new_host(self, room_id: str) -> Optional[str]:
+        """Ev sahibi ayrıldıysa kalanlardan ilkini ev sahibi yapar ve yeni ev sahibinin peer_id'sini döner."""
+        if room_id not in self.rooms or not self.rooms[room_id]:
+            self.hosts.pop(room_id, None)
+            return None
+        if self.hosts.get(room_id) in self.rooms[room_id]:
+            return None
+        yeni = next(iter(self.rooms[room_id]))
+        self.hosts[room_id] = yeni
+        return yeni
+
+    async def connect(self, websocket: WebSocket, room_id: str, peer_id: str, name: str, user_id: Optional[int] = None) -> bool:
         """Peer'in WebSocket bağlantısını kabul eder ve odaya ekler. Oda yoksa önce oluşturulur, yani ilk katılan kişi odayı açar.
         Aynı peer'in önceki bir bağlantısı açıksa o kapatılır ve yenisi geçerli olur; bu durumda True döner."""
         await websocket.accept()
@@ -351,6 +378,7 @@ class ConnectionManager:
         eski = self.rooms[room_id].get(peer_id)
         self.rooms[room_id][peer_id] = websocket
         self.peer_names[peer_id] = name
+        self.peer_users.setdefault(room_id, {})[peer_id] = user_id
         if eski is not None and eski is not websocket:
             # Aynı token ile ikinci bağlantı (ör. ağ kopup yeniden bağlanma): eski soket kapatılır, yenisi geçerli olur.
             try:
@@ -361,9 +389,11 @@ class ConnectionManager:
         return eski is not None and eski is not websocket
 
     def disconnect(self, room_id: str, peer_id: str, websocket: Optional[WebSocket] = None):
-        """Peer'i odadan çıkarır. Oda boşalırsa odayı ve sohbet geçmişini de siler. Peer zaten yoksa hata vermez.
+        """Peer'i odadan çıkarır. Oda boşalırsa odayı ve sohbet geçmişini de siler. Peer zaten yoksa False döner (ikinci kez peer-left yayınlanmasın).
         websocket verilirse ve odadaki kayıtlı soket başkasıysa (peer'in yeni bağlantısı eskinin yerini aldıysa) hiçbir şey silinmez;
         eski bağlantının kapanışı yeni bağlantıyı düşürmesin."""
+        if peer_id not in self.rooms.get(room_id, {}):
+            return False
         if websocket is not None and self.rooms.get(room_id, {}).get(peer_id) not in (None, websocket):
             return False
         if room_id in self.rooms:
@@ -371,6 +401,11 @@ class ConnectionManager:
             if not self.rooms[room_id]:
                 del self.rooms[room_id]
                 self.chat_history.pop(room_id, None)  # Oda boşaldı, geçmişi temizle
+                self.hosts.pop(room_id, None)
+                self.locked_rooms.discard(room_id)
+                self.peer_users.pop(room_id, None)
+        if room_id in self.peer_users:
+            self.peer_users[room_id].pop(peer_id, None)
         self.peer_names.pop(peer_id, None)
         logger.info(f"Peer {peer_id} left room {room_id}")
         return True
@@ -412,6 +447,22 @@ class ConnectionManager:
 
 
 manager = ConnectionManager()
+
+
+def _odadaki_hesaplar(room_id: str) -> set:
+    """Odada şu an bağlı olan hesap kimliklerinin kümesi."""
+    return {uid for pid, uid in manager.peer_users.get(room_id, {}).items() if uid is not None and pid in manager.rooms.get(room_id, {})}
+
+
+ODA_YASAGI_SURESI = 24 * 3600  # Çıkarılan hesap aynı odaya en fazla bu kadar süre giremez
+
+
+def user_engelli_mi(room_id: str, user_id) -> bool:
+    """Hesap bu odadan ev sahibi tarafından çıkarılmış ve yasak süresi dolmamış mı?"""
+    if user_id is None:
+        return False
+    sona_erme = manager.banned.get(room_id, {}).get(user_id)
+    return sona_erme is not None and sona_erme > time.time()
 
 
 # ─── HTTP Endpoints ───────────────────────────────────────────────────────────
@@ -476,6 +527,12 @@ async def create_join_token(request: Request, data: dict):
             status_code=400,
             detail="Oda kodu '/', '\\', '?', '#', '%' ve denetim karakterleri içeremez.",
         )
+
+    # Kilitli odaya yeni katılım ve çıkarılmış hesap engellenir (zaten odada olan yeniden bağlanabilir).
+    if user_engelli_mi(room_id, kullanici["id"]):
+        raise HTTPException(status_code=403, detail="Bu odadan çıkarıldınız.")
+    if room_id in manager.locked_rooms and kullanici["id"] not in _odadaki_hesaplar(room_id):
+        raise HTTPException(status_code=403, detail="Oda ev sahibi tarafından kilitlendi.")
 
     # peer_id istemciden alınmaz: sunucu üretir, başkası aynı kimliği isteyemez.
     peer_id = secrets.token_urlsafe(9)
@@ -721,6 +778,9 @@ async def _peer_ayrildi(room_id: str, peer_id: str, name: str, websocket: WebSoc
         "peer_id": peer_id,
         "name":    name,
     })
+    yeni_ev_sahibi = manager.promote_new_host(room_id)
+    if yeni_ev_sahibi:
+        await manager.broadcast_to_room(room_id, {"type": "host-changed", "host_id": yeni_ev_sahibi})
 
 
 # Not: /ws/agent/{id}, /ws/{room_id}/{peer_id} rotasından ÖNCE tanımlı olmalı; yoksa onun tarafından yutulur.
@@ -735,7 +795,16 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, peer_id: str):
         return
 
     name = entry["name"]
-    degistirildi = await manager.connect(websocket, room_id, peer_id, name)
+    user_id = entry.get("user_id")
+    if user_engelli_mi(room_id, user_id):
+        await websocket.close(code=4003, reason="Bu odadan çıkarıldınız")
+        return
+    yeni_peer = peer_id not in manager.rooms.get(room_id, {})
+    if yeni_peer and room_id in manager.locked_rooms:
+        await websocket.close(code=4003, reason="Oda kilitli")
+        return
+    degistirildi = await manager.connect(websocket, room_id, peer_id, name, user_id)
+    manager.ensure_host(room_id, peer_id)
     if degistirildi:
         # Eski bağlantı kopmadan yenisi geldi: diğerleri eski WebRTC bağlantısını bıraksın, ardından peer-joined ile yeniden kursun.
         await _peer_kontrol_oturumlarini_iptal_et(peer_id)
@@ -752,6 +821,8 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, peer_id: str):
         "peers":        [p for p in existing_peers if p["id"] != peer_id],
         "room_id":      room_id,
         "peer_id":      peer_id,
+        "host_id":      manager.host_of(room_id),
+        "locked":       room_id in manager.locked_rooms,
         "chat_history": manager.chat_history.get(room_id, []),  # Geçmiş mesajları gönder
     })
 
@@ -776,8 +847,45 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, peer_id: str):
                 "file-chunk",
                 "control-request", "control-response",
                 "tts-audio",
+                "host-kick", "host-mute", "host-mute-all", "host-lock",
             }
             if msg_type not in ALLOWED_TYPES:
+                continue
+
+            if msg_type.startswith("host-"):
+                # Yalnız ev sahibi moderasyon komutu verebilir; diğerleri sessizce yok sayılır.
+                if manager.host_of(room_id) != peer_id:
+                    continue
+                if msg_type == "host-lock":
+                    kilit = bool(data.get("locked"))
+                    if kilit:
+                        manager.locked_rooms.add(room_id)
+                    else:
+                        manager.locked_rooms.discard(room_id)
+                    await manager.broadcast_to_room(room_id, {"type": "room-lock", "locked": kilit})
+                    continue
+                if msg_type == "host-mute-all":
+                    await manager.broadcast_to_room(room_id, {"type": "force-mute"}, exclude_peer=peer_id)
+                    continue
+                hedef = data.get("target")
+                if not isinstance(hedef, str) or hedef == peer_id or hedef not in manager.rooms.get(room_id, {}):
+                    continue
+                if msg_type == "host-mute":
+                    await manager.send_to_peer(room_id, hedef, {"type": "force-mute"})
+                elif msg_type == "host-kick":
+                    uid = manager.peer_users.get(room_id, {}).get(hedef)
+                    if uid is not None:
+                        manager.banned.setdefault(room_id, {})[uid] = time.time() + ODA_YASAGI_SURESI
+                    await manager.send_to_peer(room_id, hedef, {"type": "kicked"})
+                    hedef_ws = manager.rooms.get(room_id, {}).get(hedef)
+                    hedef_ad = manager.peer_names.get(hedef, "")
+                    if hedef_ws is not None:
+                        try:
+                            await hedef_ws.close(code=4003, reason="Ev sahibi tarafından çıkarıldı")
+                        except Exception:
+                            pass
+                        # Çıkarılan istemci kapanışa yanıt vermese bile odadan hemen düşsün.
+                        await _peer_ayrildi(room_id, hedef, hedef_ad, hedef_ws)
                 continue
 
             if msg_type in ["offer", "answer", "ice-candidate"]:

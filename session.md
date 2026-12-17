@@ -316,3 +316,20 @@
 - Etiketsiz eski imajlar ve `nexmeet:2026-11-19` hâlâ duruyor.
 
 **Sıradaki adım:** Tarayıcıda CSP kontrolü ve yeni adrese gelen bir isteğin konteynerleri uyandırdığının doğrulanması.
+
+## 2026-12-17 (ek) — Ev sahibi rolü ve moderasyon
+
+**Yapılanlar:**
+- PR #38 (`feat/ev-sahibi-moderasyon`): İlk katılan ev sahibi olur. Ev sahibi katılımcıyı sessize alabilir, çıkarabilir, herkesi sessize alabilir ve odayı kilitleyebilir. Ev sahibi ayrılınca rol kalan katılımcıya devredilir. Arayüzde 🛡️ düğmesi yalnızca ev sahibine görünür.
+- Çıkarılan hesap 24 saat aynı odaya giremez. Yasak, oda boşalsa da süresi dolana kadar geçerli.
+- Sunucuda 122 test geçti (5 yeni test). Canlıya dağıtıldı; duman testi geçti, logda hata yok.
+
+**Kararlar / neden:**
+- Ev sahibi bilgisi ve yasaklar bellekte tutuluyor; yeniden başlatmada sıfırlanır (join token'lar gibi).
+- Yasak hesap bazında: aynı hesabın tüm katılımcıları etkilenir.
+
+**Açık sorunlar:**
+- Ev sahibi paneli tarayıcıda denenmedi (sessize alma, çıkarma, kilit ve ev sahibi devri).
+- Bekleme odası (onay akışı) yok; kilit yalnızca yeni katılımı reddediyor.
+
+**Sıradaki adım:** Tarayıcıda panelin denenmesi; ardından coturn (TURN), ölçüm ve e-posta davetleri için onay.

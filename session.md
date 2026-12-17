@@ -279,3 +279,24 @@
 - `nexmeet.env` yedeği `nexmeet.env.yedek-20261217-0940` sunucuda duruyor; test bitince silinebilir.
 
 **Sıradaki adım:** Yeni adresten bir doğrulama ve sıfırlama maili gönderip bağlantıları tarayıcıda denemek.
+
+## 2026-12-17 — Güvenlik incelemesi ve önerilerin uygulanması
+
+**Yapılanlar:**
+- PR #34 (`fix/ses-profili-kaldir`): kullanıcı sesini diske kaydeden `/api/tts/voice-profile` (+status) ve TTS servisindeki `/voice-profile` uçları, arayüzdeki 🎙️ düğmesi ve ilgili JS kaldırıldı. Kayıtlar hiçbir yerde kullanılmıyordu ve silinmiyordu (13 dosya, 5,2 MB). Canlıdaki `voice_profiles` içi boşaltıldı; klasör, compose volume'u için duruyor.
+- Canlı: `src` ve `tts` dosyaları main'den alındı (yedekler `src.yedek-20261217-1010`, `tts.yedek-20261217-1010`); `nexmeet` ve `nexmeet-tts` yeniden derlendi. Uçlar 404 dönüyor, duman testleri geçti.
+- nginx: `server_tokens off;` etkinleştirildi (yedek `/root/nginx.conf.yedek-*`). Sunucu başlığı artık yalnızca `nginx`.
+- PR #35 (`feat/csp-report-only`): uygulama sayfalarına Content-Security-Policy eklendi (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'` vb.). Satır içi onclick'ler (sesli çeviri, OS sekmeleri, ajan kopyalama) `id` + `addEventListener` ile bağlandı. Sunucuda 117 test geçti; canlıda başlık görünüyor.
+
+**Kararlar / neden:**
+- Ses profili uçları tamamen kaldırıldı (yalnız devre dışı bırakılmadı): `CLAUDE.md`'deki "ses klonlama yok" kararıyla çelişiyordu ve disk dolumu riski taşıyordu.
+- CSP doğrudan zorlayıcı (enforce) olarak eklendi; tarayıcı testi yapılmadı.
+
+**Açık sorunlar:**
+- CSP'nin sayfalarda konsol ihlali üretip üretmediği tarayıcıda kontrol edilmedi. Sorun çıkarsa `Content-Security-Policy` başlığı `backend/main.py` içindeki `GuvenlikBasliklari.SABIT` sözlüğünden kaldırılıp geri alınır.
+- Konteynerler hâlâ root olarak çalışıyor.
+- Bağımlılık açığı taraması (pip-audit) yapılmadı.
+- Eski `nexmeet:latest` ve `nexmeet-tts:latest` imajları etiketsiz kaldı (dangling); silme kararı bekliyor.
+- Bilinen açıklar: mail kotası yarışı (B4), parola sıfırlama yanıt metni, flaky test.
+
+**Sıradaki adım:** Tarayıcıda ana sayfayı açıp konsolda CSP hatası olup olmadığını ve sesli çeviri ile ajan kopyalama düğmelerini kontrol etmek.

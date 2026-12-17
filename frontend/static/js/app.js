@@ -49,6 +49,30 @@ const state = {
   speakingPeerId: null,
 };
 
+// ─── Kamera ve görüntü yerleşimi ─────────────────────────────────────────────
+// Çözünürlük önerisi (kırpma yok, en-boy oranı zorlanmaz); tarayıcı kameranın uygun modunu seçer.
+const KAMERA_AYARI = { width: { ideal: 1280 }, height: { ideal: 720 } };
+const VIDEO_FIT_KEY = 'nexmeet.videoFit';
+
+/**
+ * Kayıtlı görüntü tercihini (tüm görüntü / kadrajı doldur) uygular ve düğme etiketini günceller.
+ */
+function uygulaVideoFit() {
+  const doldur = localStorage.getItem(VIDEO_FIT_KEY) === 'cover';
+  document.body.classList.toggle('video-fit-cover', doldur);
+  const btn = document.getElementById('fitBtn');
+  if (btn) btn.title = doldur ? 'Görüntü: kadrajı doldur (tıklayın: tüm görüntü)' : 'Görüntü: tüm görüntü (tıklayın: kadrajı doldur)';
+}
+
+/**
+ * Görüntü tercihini tüm görüntü ile kadrajı doldur arasında değiştirir ve tarayıcıda saklar.
+ */
+function toggleVideoFit() {
+  const simdi = localStorage.getItem(VIDEO_FIT_KEY) === 'cover';
+  localStorage.setItem(VIDEO_FIT_KEY, simdi ? 'contain' : 'cover');
+  uygulaVideoFit();
+}
+
 // ─── ICE Config ──────────────────────────────────────────────────────────────
 // Yedek yapılandırma (sunucu ice_servers göndermezse). Asıl liste join-token yanıtından gelir ve TURN içerir.
 const ICE_SERVERS = [
@@ -89,7 +113,7 @@ let uzakKontrolOlaylariBagli = false;
 
 async function initLobby() {
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: KAMERA_AYARI, audio: true });
     document.getElementById('previewVideo').srcObject = stream;
     state.localStream = stream;
   } catch (e) {
@@ -209,7 +233,7 @@ async function joinMeetingIc() {
   // Ensure we have a stream
   if (!state.localStream) {
     try {
-      state.localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      state.localStream = await navigator.mediaDevices.getUserMedia({ video: KAMERA_AYARI, audio: true });
     } catch (e) {
       // Try audio only
       try {
@@ -2123,6 +2147,8 @@ async function processTTSText(text) {
 
 // ─── Olay bağlantıları (satır içi onclick yok; CSP script-src 'self' için) ───
 document.addEventListener('DOMContentLoaded', () => {
+  uygulaVideoFit();
+  document.getElementById('fitBtn')?.addEventListener('click', toggleVideoFit);
   document.getElementById('hostBtn')?.addEventListener('click', openHostPanel);
   document.getElementById('hostModalClose')?.addEventListener('click', () => showModal('hostModal', false));
   document.getElementById('hostLockBtn')?.addEventListener('click', () => sendSignal({ type: 'host-lock', locked: !state.roomLocked }));

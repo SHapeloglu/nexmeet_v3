@@ -32,7 +32,7 @@ body {
 }
 
 /* Ekran kapsayıcısı: tam ekran ve gizli. Yalnız .active sınıfı olan ekran görünür (JS geçiş yapar). */
-.screen { display: none; height: 100vh; width: 100vw; position: fixed; inset: 0; }
+.screen { display: none; height: 100vh; height: 100dvh; width: 100vw; position: fixed; inset: 0; }
 .screen.active { display: flex; }
 
 /* ── LOBBY ── */
@@ -559,8 +559,14 @@ body.video-fit-cover .video-tile:not(.screen-share) video { object-fit: cover; }
 /* - Kontrol düğmeleri küçülür; alt çubuk yüksekliği içeriğe göre değişir (güvenli alan için alt boşluk eklenir). */
 /* - Pinli düzende kişi üstte, küçük kutular altta yatay şeritte. */
 @media (max-width: 600px) {
-  .topbar-left .logo-sm span { display: none; }
-  .controls-center { gap: 6px; }
+  .topbar-left .logo-sm span, .topbar-left .logo-word { display: none; }
+  .topbar { padding: 6px 10px; height: 48px; }
+  .topbar-right { gap: 6px; }
+  .participant-count { font-size: 12px; white-space: nowrap; }
+  /* Kontrol çubuğu: tüm düğmeler görünsün diye satırlara sarılır (yatay taşma yok) */
+  .controls-bar { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
+  .controls-left, .controls-right { flex: 0 0 auto; }
+  .controls-center { flex-wrap: wrap; justify-content: center; gap: 6px; }
   /* Mobil: ikonlar altta kalmasın */
   .controls-bar {
     padding: 6px 8px;
@@ -570,24 +576,40 @@ body.video-fit-cover .video-tile:not(.screen-share) video { object-fit: cover; }
   }
   :root { --ctrl-size: 38px; }
   .ctrl-btn svg { width: 18px; height: 18px; }
-  /* Mobil: video grid dikey */
-  .video-grid.count-2 {
+  /* Mobil (dikey ekran): ızgara tek sütun, kutular eşit yükseklikte; 2+ katılımcıda da yan yana değil alt alta */
+  .video-grid.count-2,
+  .video-grid.count-3,
+  .video-grid.count-4,
+  .video-grid.count-5,
+  .video-grid.count-6,
+  .video-grid.count-many {
     grid-template-columns: 1fr;
-    grid-template-rows: 1fr 1fr;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(120px, 1fr);
   }
-  /* Mobil: pinned layout dikey */
+  .video-grid.count-3 .video-tile:first-child { grid-column: auto; }
+  /* Mobil: pinned layout dikey (büyük kutu üstte, alt şeritte kişiler yatay kayar) */
   .video-grid.pinned {
+    display: flex !important;
     flex-direction: column;
+    gap: 8px;
+  }
+  .video-grid.pinned .video-tile.pinned-tile {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
   }
   .video-grid.pinned .sidebar-tiles {
     flex-direction: row;
     width: 100%;
     min-width: 0;
-    height: 100px;
-    min-height: 100px;
+    height: 110px;
+    min-height: 110px;
+    overflow-x: auto;
+    overflow-y: hidden;
   }
   .video-grid.pinned .sidebar-tiles .video-tile {
-    width: 140px;
+    width: 150px;
     height: 100px;
     min-height: 100px;
     flex: none;

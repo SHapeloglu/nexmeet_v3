@@ -90,6 +90,7 @@ nexmeet/
 | `TTS_SERVICE_URL` | TTS servisi adresi (boşsa çeviri uçları 503 döner) |
 | `TTS_API_KEY` | TTS servisindeki `API_KEY` ile aynı olmalı |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Üyelik veritabanı (MySQL). Varsayılan port 3306, ad `nexmeet`. Bağlanılamazsa üyelik uçları 503 döner, toplantı çalışmaya devam eder |
+| `TURN_HOST` / `TURN_SECRET` | TURN (coturn) alan adı ve paylaşılan sır; ikisi tanımlıysa tarayıcıya süreli TURN kimlik bilgisi verilir (isteğe bağlı) |
 | `PUBLIC_BASE_URL` | Doğrulama ve sıfırlama bağlantılarının kök adresi (örn. `https://nexmeet.powerbi.com.tr`). Origin kontrolünde de kullanılır |
 | `MAIL_BACKEND` | `smtp` (varsayılan) veya `dosya` (test: mail göndermez, `MAIL_DIR` klasörüne `.txt` yazar) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | SMTP ayarları (STARTTLS, varsayılan port 587) |

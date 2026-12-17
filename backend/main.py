@@ -8,6 +8,9 @@ import uuid
 import logging
 import os
 import time
+import hmac
+import hashlib
+import base64
 import secrets
 import mimetypes
 import re
@@ -539,7 +542,7 @@ async def create_join_token(request: Request, data: dict):
 
     cleanup_expired_tokens()
     token = generate_join_token(room_id, peer_id, name, kullanici["id"])
-    return {"token": token, "peer_id": peer_id}
+    return {"token": token, "peer_id": peer_id, "ice_servers": turn_ice_sunuculari(peer_id)}
 
 
 @app.post("/api/upload/{room_id}")
@@ -1163,6 +1166,34 @@ async def stop_control(data: dict):
 
 # ─── TTS Proxy ───────────────────────────────────────────────────────────────
 import httpx
+
+# TURN: kimlik bilgileri paylaşılan sırla (TURN_SECRET) üretilir; sır tarayıcıya gitmez, yalnız geçici kullanıcı/parola gider.
+TURN_HOST = os.getenv("TURN_HOST", "")
+TURN_SECRET = os.getenv("TURN_SECRET", "")
+TURN_TTL_SANIYE = 3600
+STUN_SUNUCULARI = [
+    {"urls": "stun:stun.l.google.com:19302"},
+    {"urls": "stun:stun1.l.google.com:19302"},
+]
+
+
+def turn_ice_sunuculari(peer_id: str) -> list:
+    """Tarayıcıya verilecek ICE sunucu listesi. TURN_HOST ve TURN_SECRET tanımlıysa, süreli (HMAC-SHA1) TURN kimlik bilgileri eklenir."""
+    if not TURN_HOST or not TURN_SECRET:
+        return list(STUN_SUNUCULARI)
+    son_kullanma = int(time.time()) + TURN_TTL_SANIYE
+    kullanici = f"{son_kullanma}:{peer_id}"
+    parola = base64.b64encode(hmac.new(TURN_SECRET.encode(), kullanici.encode(), hashlib.sha1).digest()).decode()
+    turn = [
+        {"urls": f"turn:{TURN_HOST}:3478?transport=udp"},
+        {"urls": f"turn:{TURN_HOST}:3478?transport=tcp"},
+        {"urls": f"turns:{TURN_HOST}:5349?transport=tcp"},
+    ]
+    for sunucu in turn:
+        sunucu["username"] = kullanici
+        sunucu["credential"] = parola
+    return list(STUN_SUNUCULARI) + turn
+
 
 TTS_SERVICE_URL = os.getenv("TTS_SERVICE_URL", "")
 TTS_API_KEY = os.getenv("TTS_API_KEY", "")

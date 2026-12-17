@@ -16,6 +16,7 @@ const state = {
   peers: {},           // peerId -> { pc: RTCPeerConnection, audioEnabled, videoEnabled }
   roomId: null,
   peerId: null,
+  iceServers: null,    // Sunucudan gelen ICE listesi (STUN + süreli TURN)
   hostId: null,        // Odanın ev sahibi peer_id değeri
   roomLocked: false,   // Ev sahibi odayı kilitlediyse true
   kicked: false,       // Ev sahibi tarafından çıkarıldıysa true (yeniden bağlanma yok)
@@ -49,7 +50,7 @@ const state = {
 };
 
 // ─── ICE Config ──────────────────────────────────────────────────────────────
-// Yalnızca STUN. TURN sunucusu yok; simetrik NAT arkasındaki kullanıcılar bağlanamayabilir.
+// Yedek yapılandırma (sunucu ice_servers göndermezse). Asıl liste join-token yanıtından gelir ve TURN içerir.
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
@@ -247,6 +248,7 @@ async function joinMeetingIc() {
     const tokenData = await res.json();
     state.joinToken = tokenData.token;
     state.peerId = tokenData.peer_id;
+    state.iceServers = Array.isArray(tokenData.ice_servers) ? tokenData.ice_servers : null;
   } catch (e) {
     showToast('Sunucuya bağlanılamadı. Lütfen tekrar deneyin.');
     console.error('Token fetch error:', e);
@@ -554,7 +556,7 @@ async function createPeerConnection(peerId, peerName, initiator) {
     delete state.peers[peerId];
     try { eski.pc.close(); } catch (e) { /* zaten kapalı */ }
   }
-  const pc = new RTCPeerConnection(ICE_CONFIG);
+  const pc = new RTCPeerConnection(state.iceServers ? { iceServers: state.iceServers } : ICE_CONFIG);
   state.peers[peerId] = { pc, name: peerName, audioEnabled: true, videoEnabled: true };
 
   // Add local tracks

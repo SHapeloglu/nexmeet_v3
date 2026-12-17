@@ -2,7 +2,7 @@
 
 WebRTC tabanlı video konferans: **anlık konuşma çevirisi (TR → EN)**, **uzak masaüstü kontrolü**, **dosya paylaşımı**, sohbet, ekran paylaşımı ve toplantı kaydı.
 
-> Canlı: `nexmeet.powerbiegitimi.com`
+> Canlı: `nexmeet.powerbi.com.tr`
 
 ---
 
@@ -90,7 +90,7 @@ nexmeet/
 | `TTS_SERVICE_URL` | TTS servisi adresi (boşsa çeviri uçları 503 döner) |
 | `TTS_API_KEY` | TTS servisindeki `API_KEY` ile aynı olmalı |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Üyelik veritabanı (MySQL). Varsayılan port 3306, ad `nexmeet`. Bağlanılamazsa üyelik uçları 503 döner, toplantı çalışmaya devam eder |
-| `PUBLIC_BASE_URL` | Doğrulama ve sıfırlama bağlantılarının kök adresi (örn. `https://nexmeet.powerbiegitimi.com`). Origin kontrolünde de kullanılır |
+| `PUBLIC_BASE_URL` | Doğrulama ve sıfırlama bağlantılarının kök adresi (örn. `https://nexmeet.powerbi.com.tr`). Origin kontrolünde de kullanılır |
 | `MAIL_BACKEND` | `smtp` (varsayılan) veya `dosya` (test: mail göndermez, `MAIL_DIR` klasörüne `.txt` yazar) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | SMTP ayarları (STARTTLS, varsayılan port 587) |
 | `TRUSTED_PROXY_HOPS` | Güvenilir ters vekil sayısı (varsayılan 1). Hız sınırı ve oturum IP'si X-Forwarded-For'un sağdan N. adresinden alınır; istemci soldaki değeri yazarak sınırı aşamaz |

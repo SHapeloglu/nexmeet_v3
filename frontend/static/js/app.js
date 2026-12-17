@@ -16,6 +16,9 @@ const state = {
   peers: {},           // peerId -> { pc: RTCPeerConnection, audioEnabled, videoEnabled }
   roomId: null,
   peerId: null,
+  hostId: null,        // Odanın ev sahibi peer_id değeri
+  roomLocked: false,   // Ev sahibi odayı kilitlediyse true
+  kicked: false,       // Ev sahibi tarafından çıkarıldıysa true (yeniden bağlanma yok)
   userName: null,
   joinToken: null,     // Sunucudan alınan JWT benzeri token
   ws: null,
@@ -351,6 +354,7 @@ function connectWebSocket() {
 
   state.ws.onclose = (event) => {
     console.log('WS disconnected, code:', event.code);
+    if (state.kicked) return;  // Ev sahibi çıkardı: yeniden bağlanma yok
     // 4001 = geçersiz token, 4003 = yetkisiz — yeniden bağlanma
     if (event.code === 4001 || event.code === 4003) {
       showToast('Oturum süresi doldu. Lütfen tekrar katılın.');
@@ -393,8 +397,37 @@ async function handleSignal(msg) {
   const { type, from, from_name } = msg;
 
   switch (type) {
+    case 'host-changed': {
+      state.hostId = msg.host_id;
+      updateHostUI();
+      if (state.hostId === state.peerId) addSystemMessage('Artık toplantının ev sahibisiniz');
+      break;
+    }
+    case 'room-lock': {
+      state.roomLocked = !!msg.locked;
+      addSystemMessage(state.roomLocked ? 'Ev sahibi odayı kilitledi' : 'Oda kilidi açıldı');
+      updateHostUI();
+      break;
+    }
+    case 'force-mute': {
+      // Ev sahibi mikrofonunuzu kapattı; yalnız açıksa kapatırız.
+      if (state.micEnabled) {
+        toggleMic();
+        showToast('Ev sahibi mikrofonunuzu kapattı');
+      }
+      break;
+    }
+    case 'kicked': {
+      state.kicked = true;
+      showToast('Ev sahibi sizi toplantıdan çıkardı');
+      leaveMeeting();
+      break;
+    }
     case 'room-joined': {
       // Geçmiş sohbet mesajlarını göster
+      state.hostId = msg.host_id;
+      state.roomLocked = !!msg.locked;
+      updateHostUI();
       // Geçmiş gösterilirken bir hata, bağlantı kurulumunu (aşağıdaki offer döngüsü) asla kesmemeli.
       if (msg.chat_history && msg.chat_history.length > 0) {
         for (const chatMsg of msg.chat_history) {
@@ -854,6 +887,53 @@ function toggleMic() {
   state.localStream?.getAudioTracks().forEach(t => t.enabled = state.micEnabled);
   updateMicBtn();
   broadcastMediaState();
+}
+
+/**
+ * Ev sahibi düğmesini ve kilit etiketini günceller. Yalnızca ev sahibi bu düğmeyi görür.
+ */
+function updateHostUI() {
+  const isHost = !!state.hostId && state.hostId === state.peerId;
+  const hostBtn = document.getElementById('hostBtn');
+  if (hostBtn) hostBtn.style.display = isHost ? '' : 'none';
+  const lockBtn = document.getElementById('hostLockBtn');
+  if (lockBtn) lockBtn.textContent = state.roomLocked ? '🔓 Kilidi aç' : '🔒 Odayı kilitle';
+  if (!isHost) showModal('hostModal', false);
+}
+
+/**
+ * Ev sahibi panelini açar: katılımcı listesi ve her biri için 'Sessize al' ve 'Çıkar' düğmeleri.
+ */
+function openHostPanel() {
+  const list = document.getElementById('hostPeerList');
+  list.innerHTML = '';
+  const peers = Object.entries(state.peers);
+  if (peers.length === 0) {
+    const bos = document.createElement('div');
+    bos.textContent = 'Toplantıda başka kimse yok.';
+    list.appendChild(bos);
+  }
+  peers.forEach(([peerId, peer]) => {
+    const row = document.createElement('div');
+    row.className = 'peer-list-item';
+    const ad = document.createElement('div');
+    ad.className = 'peer-list-name';
+    ad.textContent = peer.name || '';
+    const muteBtn = document.createElement('button');
+    muteBtn.className = 'modal-btn-cancel';
+    muteBtn.textContent = 'Sessize al';
+    muteBtn.addEventListener('click', () => sendSignal({ type: 'host-mute', target: peerId }));
+    const kickBtn = document.createElement('button');
+    kickBtn.className = 'modal-btn-cancel';
+    kickBtn.textContent = 'Çıkar';
+    kickBtn.addEventListener('click', () => {
+      if (!window.confirm(`${peer.name || 'Bu katılımcı'} toplantıdan çıkarılsın mı? Aynı hesap bu odaya tekrar katılamaz.`)) return;
+      sendSignal({ type: 'host-kick', target: peerId });
+    });
+    row.append(ad, muteBtn, kickBtn);
+    list.appendChild(row);
+  });
+  showModal('hostModal', true);
 }
 
 /**
@@ -2041,6 +2121,10 @@ async function processTTSText(text) {
 
 // ─── Olay bağlantıları (satır içi onclick yok; CSP script-src 'self' için) ───
 document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('hostBtn')?.addEventListener('click', openHostPanel);
+  document.getElementById('hostModalClose')?.addEventListener('click', () => showModal('hostModal', false));
+  document.getElementById('hostLockBtn')?.addEventListener('click', () => sendSignal({ type: 'host-lock', locked: !state.roomLocked }));
+  document.getElementById('hostMuteAllBtn')?.addEventListener('click', () => sendSignal({ type: 'host-mute-all' }));
   document.getElementById('ttsBtn')?.addEventListener('click', () => toggleTTS());
   document.getElementById('osTabWindows')?.addEventListener('click', (e) => switchOsTab('windows', e));
   document.getElementById('osTabLinux')?.addEventListener('click', (e) => switchOsTab('linux', e));

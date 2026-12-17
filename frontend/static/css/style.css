@@ -594,7 +594,7 @@ body.video-fit-cover .video-tile:not(.screen-share) video { object-fit: cover; }
     flex-direction: column;
     gap: 8px;
   }
-  .video-grid.pinned .video-tile.pinned-tile {
+  .video-grid.pinned .pinned-area {
     flex: 1 1 auto;
     width: 100%;
     min-height: 0;
@@ -801,9 +801,20 @@ body.video-fit-cover .video-tile:not(.screen-share) video { object-fit: cover; }
 .video-grid.pinned .video-tile {
   min-height: 120px;
 }
-.video-grid.pinned .video-tile.pinned-tile {
+.video-grid.pinned .pinned-area {
+  display: grid;
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  gap: 10px;
+  align-items: stretch;
+  justify-items: stretch;
+}
+/* Sabit alandaki kutular hücreyi tam doldurur (grid boyutu JS'de inline olarak verilir). */
+.video-grid.pinned .pinned-area .video-tile {
+  min-height: 0;
+  height: 100%;
 }
 .video-grid.pinned .sidebar-tiles {
   display: flex;

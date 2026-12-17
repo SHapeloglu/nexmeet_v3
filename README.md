@@ -168,7 +168,6 @@ cd backend && uvicorn main:app --host 127.0.0.1 --port 8000
 | `GET /api/download/{file_id}?token=` | Dosya indir (30/dk) |
 | `GET /api/room/{id}/files?token=` | Odadaki dosyalar |
 | `POST /api/tts/synthesize` | Metni çevir ve seslendir (30/dk) |
-| `POST /api/tts/voice-profile` (5/dk); `GET …/status` limitsiz | Ses profili |
 | `POST /api/control/request` (10/dk); `respond`, `stop` | Uzak kontrol izin akışı (hepsi `token` ister) |
 | `WS /ws/{room_id}/{peer_id}?token=` | Oda sinyalizasyonu |
 | `WS /ws/agent/{agent_id}?session_id=&key=` | Ajan kanalı. Anahtar URL'de taşınır; sunucu/proxy erişim logları anahtarı kaydedebilir (bilinen risk; tek kullanımlık ve kısa ömürlü) |

@@ -15,7 +15,7 @@ import tempfile
 import logging
 import threading
 from typing import Literal
-from fastapi import FastAPI, Header, HTTPException, Path
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 import metin
 from faster_whisper import WhisperModel
@@ -100,15 +100,6 @@ class SynthesizeRequest(BaseModel):
 MODEL_KILIDI = threading.Lock()
 
 
-class VoiceProfileRequest(BaseModel):
-    """
-    /voice-profile endpoint'inin gövde modeli.
-    audio_base64: kaydedilecek ses (base64). peer_id: dosya adı olacağı için yalnız
-    güvenli karakterler kabul edilir (PEER_ID_PATTERN, yol üzerinden saldırıyı engeller).
-    """
-    audio_base64: str = Field(max_length=metin.MAX_SES_BASE64)
-    peer_id: str = Field(pattern=PEER_ID_PATTERN)
-
 def verify_api_key(x_api_key: str = Header(...)):
     # compare_digest: iki metni, içerikleri hakkında zamanlama farkı vermeden karşılaştırır.
     # '==' kullanılsaydı yanıt süresinden anahtar tahmin edilebilirdi (timing attack).
@@ -128,38 +119,6 @@ async def health():
     Anahtar istemez. Modellerin yüklü olup olmadığına bakmaz, yalnızca süreç çalışıyor mu bilgisini verir.
     """
     return {"status": "ok"}
-
-@app.post("/voice-profile")
-async def save_voice_profile(req: VoiceProfileRequest, x_api_key: str = Header(...)):
-    """
-    Gönderilen base64 ses kaydını voice_profiles/<peer_id>.wav olarak yazar.
-    peer_id, VoiceProfileRequest içinde doğrulandığı için dosya yolu güvenlidir.
-    DİKKAT: base64 bozuksa yakalanmış bir hata yok; istemci 500 alır.
-    DİKKAT: kaydedilen ses şu an sentezde kullanılmıyor (Kokoro klonlama yapmaz).
-    """
-    verify_api_key(x_api_key)
-    try:
-        audio_bytes = base64.b64decode(req.audio_base64, validate=True)
-    except (binascii.Error, ValueError):
-        raise HTTPException(status_code=400, detail="Geçersiz ses verisi")
-    os.makedirs("voice_profiles", exist_ok=True)
-    # peer_id Pydantic'te doğrulandığı için yol güvenli. Buraya doğrulanmamış kullanıcı girdisi konmamalı.
-    profile_path = f"voice_profiles/{req.peer_id}.wav"
-    with open(profile_path, "wb") as f:
-        f.write(audio_bytes)
-    logger.info(f"Ses profili kaydedildi: {req.peer_id}")
-    return {"success": True, "message": "Ses profili kaydedildi"}
-
-@app.get("/voice-profile/{peer_id}")
-async def get_voice_profile(peer_id: str = Path(pattern=PEER_ID_PATTERN), x_api_key: str = Header(...)):
-    """
-    Verilen peer_id için ses profili dosyasının var olup olmadığını döner: {"exists": True/False}.
-    peer_id yol parametresinde de Pydantic ile doğrulanır. Dosya içeriğini okumaz, yalnızca varlığına bakar.
-    """
-    verify_api_key(x_api_key)
-    profile_path = f"voice_profiles/{peer_id}.wav"
-    exists = os.path.exists(profile_path)
-    return {"exists": exists}
 
 @app.post("/synthesize")
 def synthesize(req: SynthesizeRequest, x_api_key: str = Header(...)):

@@ -43,9 +43,6 @@ const state = {
   pinnedPeerId: null,
   autoPinEnabled: true,
   speakingPeerId: null,
-  hasVoiceProfile: false,
-  voiceProfileRecorder: null,
-  voiceProfileChunks: [],
 };
 
 // ─── ICE Config ──────────────────────────────────────────────────────────────
@@ -1910,96 +1907,6 @@ function denyControlRequest() {
 }
 
 // ─── TTS Pipeline ─────────────────────────────────────────────────────────────
-
-/**
- * Sunucuya bu kişinin kayıtlı bir ses profili olup olmadığını sorar. Ses profili, çeviri sesinin kendi sesimize benzetilmesi için kullanılır (şu an sabit ses kullanılıyor).
- * Hata olursa false döner.
- * DİKKAT: join token URL sorgusunda gönderiliyor.
- */
-async function checkVoiceProfile() {
-  try {
-    const res = await fetch(`/api/tts/voice-profile/status?token=${encodeURIComponent(state.joinToken)}`);
-    const data = await res.json();
-    state.hasVoiceProfile = data.exists;
-    return data.exists;
-  } catch (e) {
-    console.error('Voice profile check error:', e);
-    return false;
-  }
-}
-
-/**
- * Mikrofondan 30 saniyelik ses kaydı alır ve bitince uploadVoiceProfile ile sunucuya yükler.
- * Süre dolunca kayıt otomatik durur. Mikrofon izni yoksa kullanıcıya bildirim gösterilir.
- */
-async function startVoiceProfileRecording() {
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    state.voiceProfileChunks = [];
-    state.voiceProfileRecorder = new MediaRecorder(stream);
-
-    state.voiceProfileRecorder.ondataavailable = (e) => {
-      if (e.data.size > 0) state.voiceProfileChunks.push(e.data);
-    };
-
-    state.voiceProfileRecorder.onstop = async () => {
-      const blob = new Blob(state.voiceProfileChunks, { type: 'audio/wav' });
-      await uploadVoiceProfile(blob);
-      stream.getTracks().forEach(t => t.stop());
-    };
-
-    state.voiceProfileRecorder.start();
-    showToast('🎙️ Ses profili kaydediliyor... 30 saniye konuşun');
-
-    // 30 saniye sonra otomatik durdur
-    setTimeout(() => {
-      if (state.voiceProfileRecorder && state.voiceProfileRecorder.state === 'recording') {
-        state.voiceProfileRecorder.stop();
-      }
-    }, 30000);
-
-  } catch (e) {
-    console.error('Voice profile recording error:', e);
-    showToast('Mikrofon erişimi sağlanamadı');
-  }
-}
-
-/**
- * Kaydedilen ses dosyasını base64'e çevirip sunucuya yükler. Parçalar halinde kodlanır, çünkü çok büyük diziler String.fromCharCode'da taşma yapar.
- * Başarılıysa hasVoiceProfile true olur. Hata olursa kullanıcıya bildirilir.
- */
-async function uploadVoiceProfile(blob) {
-  try {
-    showToast('⏳ Ses profili işleniyor...');
-    const arrayBuffer = await blob.arrayBuffer();
-    const bytes = new Uint8Array(arrayBuffer);
-    let binary = '';
-    const chunkSize = 8192;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-    }
-    const base64 = btoa(binary);
-
-    const res = await fetch('/api/tts/voice-profile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        token: state.joinToken,
-        audio_base64: base64,
-      }),
-    });
-
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (data.success) {
-      state.hasVoiceProfile = true;
-      showToast('✅ Ses profili kaydedildi!');
-    }
-  } catch (e) {
-    console.error('Voice profile upload error:', e);
-    showToast('Ses profili yüklenemedi');
-  }
-}
 
 /**
  * Anlık çeviri düğmesi. Açılınca konuşma tanımayı başlatır, kapanınca durdurur. Düğmenin rengi ve başlığı durumu gösterir.

@@ -133,13 +133,3 @@ def test_tts_gecerli_istek_servise_iletilir(istemci, monkeypatch):
     assert gonderilen["text"] == "merhaba dünya"
     assert gonderilen["session_id"] == ""
     assert gonderilen["source_lang"] == "tr" and gonderilen["target_lang"] == "en"
-
-
-def test_voice_profile_ses_siniri_413(istemci, monkeypatch):
-    """Ses profili için base64 sınırı aşılırsa 413; servise gitmez."""
-    cagrilar = _tts_cagrisi_sayac(monkeypatch)
-    _oturum_ac(istemci)
-    token, _ = _join(istemci, "oda1")
-    r = istemci.post("/api/tts/voice-profile", json={"token": token, "audio_base64": "A" * (metin.MAX_SES_BASE64 + 1)})
-    assert r.status_code == 413
-    assert cagrilar == []

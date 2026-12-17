@@ -144,6 +144,12 @@ class GuvenlikBasliklari:
         b"x-frame-options": b"DENY",
         b"referrer-policy": b"no-referrer",
         b"permissions-policy": b"camera=(self), microphone=(self), display-capture=(self), geolocation=()",
+        b"content-security-policy": (
+            b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            b"font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; "
+            b"media-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+            b"form-action 'self'; frame-ancestors 'none'"
+        ),
     }
 
     def __init__(self, app):

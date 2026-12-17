@@ -2039,3 +2039,11 @@ async function processTTSText(text) {
   }
 }
 
+// ─── Olay bağlantıları (satır içi onclick yok; CSP script-src 'self' için) ───
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('ttsBtn')?.addEventListener('click', () => toggleTTS());
+  document.getElementById('osTabWindows')?.addEventListener('click', (e) => switchOsTab('windows', e));
+  document.getElementById('osTabLinux')?.addEventListener('click', (e) => switchOsTab('linux', e));
+  document.getElementById('copyAgentInfoBtn')?.addEventListener('click', () => copyAgentInfo());
+  document.getElementById('copyAgentCmdBtn')?.addEventListener('click', () => copyAgentCmd());
+});

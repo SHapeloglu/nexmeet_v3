@@ -145,9 +145,12 @@ body {
 /* Önizleme videosu kutuyu doldurur; scaleX(-1) görüntüyü yatay çevirir (ayna gibi). */
 /* Sadece önizlemede; karşı tarafa giden görüntü etkilenmez. */
 .preview-video-wrap video {
-  width: 100%; height: 100%; object-fit: cover;
+  width: 100%; height: 100%; object-fit: contain; background: #000;
   transform: scaleX(-1);
 }
+/* Varsayılan: görüntünün tamamı gösterilir (kırpma yok). Kullanıcı "kadrajı doldur" seçerse cover uygulanır. */
+body.video-fit-cover .preview-video-wrap video,
+body.video-fit-cover .video-tile:not(.screen-share) video { object-fit: cover; }
 .preview-label {
   position: absolute; bottom: 44px; left: 12px;
   font-size: 12px; color: var(--text-muted);
@@ -256,10 +259,11 @@ body {
 /* Ekran paylaşan kişi: kenarlık mor. */
 .video-tile.screen-share { border-color: var(--accent2); }
 
-/* Kamera görüntüsü kutuyu doldurur (kırpılarak, object-fit cover). */
+/* Kamera görüntüsü varsayılan olarak tamamı görünür (contain); body.video-fit-cover ile kırpılarak doldurulur. */
 .video-tile video {
   width: 100%; height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: #000;
 }
 /* Kendi kamera görüntümüz ayna gibi çevrilir (önizleme ile aynı). */
 .video-tile.local video { transform: scaleX(-1); }

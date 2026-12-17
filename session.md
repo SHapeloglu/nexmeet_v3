@@ -333,3 +333,26 @@
 - Bekleme odası (onay akışı) yok; kilit yalnızca yeni katılımı reddediyor.
 
 **Sıradaki adım:** Tarayıcıda panelin denenmesi; ardından coturn (TURN), ölçüm ve e-posta davetleri için onay.
+
+## 2026-12-17 (ek 2) — coturn (TURN) kurulumu
+
+**Yapılanlar:**
+- PR #40 (`feat/turn-kimlik`): join-token yanıtı `ice_servers` içerir. `TURN_HOST` ve `TURN_SECRET` tanımlıysa HMAC-SHA1 ile süreli (1 saat) TURN kimlik bilgisi üretilir; tanımsızsa yalnız STUN. Sır yanıtlarda görünmez. Sunucuda 124 test geçti.
+- Canlı: `coturn/coturn:4.6` konteyneri (`network_mode: host`, `user: 0:0`), yapılandırma `/opt/nexmeet/coturn/turnserver.conf` (600, root). Sır `nexmeet.env` içindeki `TURN_SECRET` ile aynı; repoya yazılmadı. Sertifika `yeni-domainler2-20261110` lineage'inden kopyalandı.
+- Güvenlik duvarı: 3478/udp, 3478/tcp, 5349/tcp ve relay aralığı 49152–49400/udp açıldı.
+- Yenileme kancası: `/etc/letsencrypt/renewal-hooks/deploy/nexmeet-coturn.sh` sertifikayı kopyalar ve coturn'u yeniden başlatır.
+- Doğrulama: doğru kimlik bilgisiyle relay tahsisi başarılı; yanlış parola, geçersiz kullanıcı ve süresi dolmuş kullanıcı reddedildi. Canlı backend TURN girişlerini üretiyor.
+
+**Hata ve düzeltme (önemli):**
+- İlk kurulumda coturn yapılandırma dosyasını okuyamadı (konteyner `turnserver` kullanıcısı olarak çalışıyor, dosya root'a ait 600). Bu sırada coturn varsayılan ayarlarla, kimlik doğrulamasız çalıştı. Yaklaşık 10 dakika boyunca açık relay olarak erişilebilirdi. Test sırasında yanlış kimlik bilgisiyle relay tahsisi başarılı oldu; bu tespit edilince coturn durduruldu, `user: 0:0` ile yeniden başlatıldı ve kimlik doğrulaması yeniden doğrulandı.
+- Bu pencerede kötüye kullanım olup olmadığı logdan çıkarılamadı (simple-log ayrıntı vermiyor).
+
+**Kararlar / neden:**
+- Relay aralığı 49152–49400 ile sınırlandı; `denied-peer-ip` ile özel ağlara relay yasak.
+- Coturn tüm arayüzleri dinliyor (docker köprüleri dahil); dış erişim yalnızca genel IP üzerinden. Gerekirse daraltılabilir.
+
+**Açık sorunlar:**
+- Tarayıcıda gerçek bağlantı testi (ör. mobil veri üzerinde `iceTransportPolicy: relay`) yapılmadı.
+- Yapılandırma dosyası için ayrı yedek yok; `docker-compose.yml` yedeği `docker-compose.yml.yedek-coturn2` mevcut.
+
+**Sıradaki adım:** Mobil veya kurumsal ağdan bir toplantı testi; TURN üzerinden medya akışının gözlenmesi.

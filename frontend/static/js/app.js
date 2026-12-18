@@ -45,6 +45,7 @@ const state = {
   ttsAudioChunks: [],
   ttsProcessing: false,
   pinnedPeerIds: [],
+  varsayilanPinId: null,
   autoPinEnabled: true,
   speakingPeerId: null,
 };
@@ -425,6 +426,7 @@ async function handleSignal(msg) {
   switch (type) {
     case 'host-changed': {
       state.hostId = msg.host_id;
+      uygulaVarsayilanPin();
       updateHostUI();
       if (state.hostId === state.peerId) addSystemMessage('Artık toplantının ev sahibisiniz');
       break;
@@ -453,6 +455,7 @@ async function handleSignal(msg) {
       // Geçmiş sohbet mesajlarını göster
       state.hostId = msg.host_id;
       state.roomLocked = !!msg.locked;
+      uygulaVarsayilanPin();
       updateHostUI();
       // Geçmiş gösterilirken bir hata, bağlantı kurulumunu (aşağıdaki offer döngüsü) asla kesmemeli.
       if (msg.chat_history && msg.chat_history.length > 0) {
@@ -858,6 +861,23 @@ function fallbackGrid(grid, allTiles, count) {
   else if (count === 4) grid.classList.add('count-4');
   else if (count <= 6) grid.classList.add(`count-${count}`);
   else grid.classList.add('count-many');
+}
+
+/**
+ * Oda sahibini varsayılan olarak sabitler. Ev sahibi değişirse önceki varsayılan pini kaldırıp yeni sahibi sabitler.
+ * Kişi bu pini elle kaldırabilir; bu yalnız kendi ekranını etkiler (sunucu zorlamaz).
+ */
+function uygulaVarsayilanPin() {
+  if (state.varsayilanPinId && state.varsayilanPinId !== state.hostId) {
+    state.pinnedPeerIds = state.pinnedPeerIds.filter(id => id !== state.varsayilanPinId);
+    state.varsayilanPinId = null;
+  }
+  if (state.hostId && !state.varsayilanPinId && !state.pinnedPeerIds.includes(state.hostId)
+      && state.pinnedPeerIds.length < MAX_PIN) {
+    state.pinnedPeerIds.unshift(state.hostId);
+    state.varsayilanPinId = state.hostId;
+  }
+  updateGrid();
 }
 
 /**
@@ -1537,7 +1557,7 @@ function leaveMeeting() {
     recording: false, screenSharing: false,
     micEnabled: true, camEnabled: true,
     chatOpen: false, unreadMessages: 0,
-    pinnedPeerIds: [], autoPinEnabled: true, speakingPeerId: null,
+    pinnedPeerIds: [], varsayilanPinId: null, autoPinEnabled: true, speakingPeerId: null,
     meetingStartTime: null
   });
 

@@ -229,6 +229,12 @@ async function joinMeetingIc() {
     return;
   }
 
+  // Kendi oda kodunu yazanlar en az ODA_KODU_MIN karakter kullanmalı (kısa kodlar tahmin edilebilir).
+  if (roomInput && roomInput.length < ODA_KODU_MIN) {
+    showToast(`Oda kodu en az ${ODA_KODU_MIN} karakter olmalı (boş bırakırsanız otomatik üretilir)`);
+    return;
+  }
+
   state.roomId = roomInput || generateId(8);
 
   // Ensure we have a stream
@@ -765,6 +771,9 @@ function addVideoTile(peerId, stream, name, isLocal) {
 
 /** En fazla kaç kişi aynı anda sabitlenebilir. */
 const MAX_PIN = 10;
+
+/** Elle yazılan oda kodunun en az uzunluğu. */
+const ODA_KODU_MIN = 8;
 
 /**
  * Sabitli kişi sayısına göre sabit alan ızgarasının boyutunu döndürür.

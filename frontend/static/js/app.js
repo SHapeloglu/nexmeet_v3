@@ -44,7 +44,7 @@ const state = {
   ttsMediaRecorder: null,
   ttsAudioChunks: [],
   ttsProcessing: false,
-  pinnedPeerId: null,
+  pinnedPeerIds: [],
   autoPinEnabled: true,
   speakingPeerId: null,
 };
@@ -680,6 +680,7 @@ function removePeer(peerId) {
   }
   const tile = document.getElementById(`tile-${peerId}`);
   if (tile) tile.remove();
+  state.pinnedPeerIds = state.pinnedPeerIds.filter(id => id !== peerId);
   updateGrid();
   updateParticipantCount();
 }
@@ -759,55 +760,83 @@ function addVideoTile(peerId, stream, name, isLocal) {
   updateGrid();
 }
 
+/** En fazla kaç kişi aynı anda sabitlenebilir. */
+const MAX_PIN = 10;
+
+/**
+ * Sabitli kişi sayısına göre sabit alan ızgarasının boyutunu döndürür.
+ * 1 kişi tam alan; 2 kişi yan yana (1x2); 3 ve daha fazlası 2 satır ve sütun sayısı ceil(n/2) (2x2, 2x3, 2x4, 2x5).
+ */
+function pinGridBoyutu(n) {
+  if (n <= 1) return { cols: 1, rows: 1 };
+  if (n === 2) return { cols: 2, rows: 1 };
+  return { cols: Math.ceil(n / 2), rows: 2 };
+}
+
 /**
  * Video kutularını (tile) ekran düzenine göre yerleştirir.
- * Bir kişi sabitlenmişse (pin) veya konuşan kişi otomatik sabitleniyorsa o kutu büyük alana alınır, diğerleri kenar çubuğuna geçer.
- * Sabit yoksa veya tek kişiyse fallbackGrid ile eşit ızgara kullanılır.
+ * Sabitli kişiler (en fazla MAX_PIN) .pinned-area içinde ızgara olarak büyük alanda durur, diğerleri kenar çubuğuna geçer.
+ * Sabit yoksa, auto-pin kapalıysa veya tek kişi varsa fallbackGrid ile eşit ızgara kullanılır.
  */
 function updateGrid() {
   const grid = document.getElementById('videoGrid');
-  const allTiles = Array.from(grid.querySelectorAll('.video-tile:not(.sidebar-tiles .video-tile)'));
+  const allTiles = Array.from(grid.querySelectorAll('.video-tile'));
   const count = allTiles.length;
 
-  // Pin varsa veya auto-pin aktifse
-  const activePinId = state.pinnedPeerId || (state.autoPinEnabled ? state.speakingPeerId : null);
+  // Elle sabitlenenler (hâlâ kutusu olanlar); yoksa ve auto-pin açıksa konuşan kişi sabitlenir.
+  const manualIds = state.pinnedPeerIds.filter(id => document.getElementById(`tile-${id}`));
+  const isAuto = manualIds.length === 0 && state.autoPinEnabled && !!state.speakingPeerId;
+  const pinIds = manualIds.length ? manualIds : (isAuto ? [state.speakingPeerId] : []);
 
-  if (activePinId && count > 1) {
-    const pinnedTile = document.getElementById(`tile-${activePinId}`);
-    if (!pinnedTile) { fallbackGrid(grid, allTiles, count); return; }
+  if (pinIds.length && count > 1) {
+    const pinnedTiles = pinIds.map(id => document.getElementById(`tile-${id}`)).filter(Boolean);
+    if (!pinnedTiles.length) { fallbackGrid(grid, allTiles, count); return; }
+    const pinnedSet = new Set(pinnedTiles);
+    const restTiles = allTiles.filter(t => !pinnedSet.has(t));
 
     grid.className = 'video-grid pinned';
 
-    // Sidebar oluştur
-    let sidebar = grid.querySelector('.sidebar-tiles');
-    if (!sidebar) {
-      sidebar = document.createElement('div');
-      sidebar.className = 'sidebar-tiles';
-      grid.appendChild(sidebar);
+    // Sabit alan
+    let area = grid.querySelector('.pinned-area');
+    if (!area) {
+      area = document.createElement('div');
+      area.className = 'pinned-area';
+      grid.insertBefore(area, grid.firstChild);
     }
-
-    // Pinned tile ana alana
-    pinnedTile.classList.add('pinned-tile');
-    grid.insertBefore(pinnedTile, sidebar);
-
-    // Diğerlerini sidebar'a
-    allTiles.forEach(tile => {
-      if (tile.id !== `tile-${activePinId}`) {
-        tile.classList.remove('pinned-tile');
-        sidebar.appendChild(tile);
-      }
+    const { cols, rows } = pinGridBoyutu(pinnedTiles.length);
+    area.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    area.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+    pinnedTiles.forEach(tile => {
+      tile.classList.add('pinned-tile');
+      area.appendChild(tile);
     });
 
-    // Auto-pin göstergesi
+    // Kenar çubuğu (kalan kutular)
+    let sidebar = grid.querySelector('.sidebar-tiles');
+    if (restTiles.length) {
+      if (!sidebar) {
+        sidebar = document.createElement('div');
+        sidebar.className = 'sidebar-tiles';
+        grid.appendChild(sidebar);
+      }
+      restTiles.forEach(tile => {
+        tile.classList.remove('pinned-tile');
+        sidebar.appendChild(tile);
+      });
+    } else if (sidebar) {
+      sidebar.remove();
+    }
+
+    // Otomatik pin göstergesi (yalnız konuşan kişi otomatik sabitlendiğinde)
     allTiles.forEach(tile => {
       const existing = tile.querySelector('.auto-pin-indicator');
       if (existing) existing.remove();
     });
-    if (!state.pinnedPeerId && state.autoPinEnabled && activePinId) {
+    if (isAuto) {
       const indicator = document.createElement('div');
       indicator.className = 'auto-pin-indicator';
       indicator.textContent = '🎤 Aktif';
-      pinnedTile.appendChild(indicator);
+      pinnedTiles[0].appendChild(indicator);
     }
   } else {
     fallbackGrid(grid, allTiles, count);
@@ -815,17 +844,13 @@ function updateGrid() {
 }
 
 /**
- * Kenar çubuğu varsa kutuları ana alana geri taşıyıp kaldırır, ardından kutu sayısına göre (count-1 ... count-many) düzen sınıfını ayarlar.
+ * Sabit alanı ve kenar çubuğunu kaldırıp kutuları ana alana geri koyar, ardından kutu sayısına göre (count-1 ... count-many) düzen sınıfını ayarlar.
  * grid: video ızgarası; allTiles: tüm kutular; count: kutu sayısı.
  */
 function fallbackGrid(grid, allTiles, count) {
-  // Sidebar varsa temizle
-  const sidebar = grid.querySelector('.sidebar-tiles');
-  if (sidebar) {
-    Array.from(sidebar.querySelectorAll('.video-tile')).forEach(t => grid.insertBefore(t, sidebar));
-    sidebar.remove();
-  }
-  allTiles.forEach(t => t.classList.remove('pinned-tile'));
+  // Önce kutuları taşı, sonra boş kapsayıcıları kaldır
+  allTiles.forEach(t => { t.classList.remove('pinned-tile'); grid.appendChild(t); });
+  grid.querySelectorAll('.pinned-area, .sidebar-tiles').forEach(el => el.remove());
   grid.className = 'video-grid';
   if (count === 1) grid.classList.add('count-1');
   else if (count === 2) grid.classList.add('count-2');
@@ -837,15 +862,20 @@ function fallbackGrid(grid, allTiles, count) {
 
 /**
  * Bir kişiyi sabitler veya sabitlemeyi kaldırır (pin). Aynı kişiye tekrar basılırsa sabit kalkar.
- * Elle sabitleme yapılınca otomatik konuşmacı sabitleme kapanır.
+ * En fazla MAX_PIN kişi sabitlenebilir. Elle sabitleme yapılınca otomatik konuşmacı sabitleme kapanır.
  * peerId: sabitlenecek kişinin kimliği.
  */
 function togglePin(peerId) {
-  if (state.pinnedPeerId === peerId) {
-    state.pinnedPeerId = null;
+  const idx = state.pinnedPeerIds.indexOf(peerId);
+  if (idx !== -1) {
+    state.pinnedPeerIds.splice(idx, 1);
     showToast('Pin kaldırıldı');
   } else {
-    state.pinnedPeerId = peerId;
+    if (state.pinnedPeerIds.length >= MAX_PIN) {
+      showToast(`En fazla ${MAX_PIN} kişi sabitlenebilir`);
+      return;
+    }
+    state.pinnedPeerIds.push(peerId);
     state.autoPinEnabled = false;
     showToast('Ekran sabitlendi 📌');
   }
@@ -861,7 +891,7 @@ function setSpeaking(peerId) {
   if (peerId === state.peerId) return;
   if (state.speakingPeerId === peerId) return;
   state.speakingPeerId = peerId;
-  if (!state.pinnedPeerId && state.autoPinEnabled) {
+  if (!state.pinnedPeerIds.length && state.autoPinEnabled) {
     updateGrid();
   }
 }
@@ -1507,7 +1537,7 @@ function leaveMeeting() {
     recording: false, screenSharing: false,
     micEnabled: true, camEnabled: true,
     chatOpen: false, unreadMessages: 0,
-    pinnedPeerId: null, autoPinEnabled: true, speakingPeerId: null,
+    pinnedPeerIds: [], autoPinEnabled: true, speakingPeerId: null,
     meetingStartTime: null
   });
 

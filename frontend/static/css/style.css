@@ -816,19 +816,23 @@ body.video-fit-cover .video-tile:not(.screen-share) video { object-fit: cover; }
   min-height: 0;
   height: 100%;
 }
+/* Kenar çubuğu tüm yüksekliği kullanır; kutular alanı eşit paylaşır (çok kişide en az 80px, ancak o zaman kaydırma çıkar). */
 .video-grid.pinned .sidebar-tiles {
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: 180px;
   min-width: 180px;
+  height: 100%;
+  align-self: stretch;
+  min-height: 0;
   overflow-y: auto;
 }
 .video-grid.pinned .sidebar-tiles .video-tile {
-  width: 180px;
-  height: 120px;
-  min-height: 120px;
-  flex: none;
+  width: 100%;
+  height: auto;
+  flex: 1 1 0;
+  min-height: 80px;
 }
 /* Pin düğmesi: kutunun sağ üstünde, normalde gizli (opaklık 0); kutunun üstüne gelince görünür. */
 .pin-btn {

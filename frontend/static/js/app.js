@@ -763,18 +763,31 @@ function addVideoTile(peerId, stream, name, isLocal) {
   updateGrid();
 }
 
-/** En fazla kaç kişi aynı anda sabitlenebilir. */
+/** En fazla kaç kişi aynı anda sabitlenebilir (masaüstü). */
 const MAX_PIN = 10;
+/** Mobilde en fazla sabitlenebilen kişi sayısı. */
+const MAX_PIN_MOBIL = 6;
+const MOBIL_MQ = window.matchMedia('(max-width: 600px)');
+
+/** Ekran genişliğine göre en fazla sabitlenebilir kişi sayısı. */
+function pinLimiti() {
+  return MOBIL_MQ.matches ? MAX_PIN_MOBIL : MAX_PIN;
+}
 
 /**
  * Sabitli kişi sayısına göre sabit alan ızgarasının boyutunu döndürür.
- * 1 kişi tam alan; 2 kişi yan yana (1x2); 3 ve daha fazlası 2 satır ve sütun sayısı ceil(n/2) (2x2, 2x3, 2x4, 2x5).
+ * Masaüstü: 1 tam alan; 2 yan yana (1x2); 3 ve üstü 2 satır, sütun sayısı ceil(n/2) (2x2 ... 2x5).
+ * Mobil: en fazla 2 sütun ve 3 satır; 1x1, 2x1, 2x2 (3–4), 2x3 (5–6).
  */
 function pinGridBoyutu(n) {
   if (n <= 1) return { cols: 1, rows: 1 };
+  if (MOBIL_MQ.matches) return { cols: Math.min(2, n), rows: Math.ceil(n / 2) };
   if (n === 2) return { cols: 2, rows: 1 };
   return { cols: Math.ceil(n / 2), rows: 2 };
 }
+
+// Ekran genişliği değişince (ör. telefon döndürülünce) düzen yeniden hesaplanır.
+MOBIL_MQ.addEventListener('change', () => updateGrid());
 
 /**
  * Video kutularını (tile) ekran düzenine göre yerleştirir.
@@ -789,7 +802,7 @@ function updateGrid() {
   // Elle sabitlenenler (hâlâ kutusu olanlar); yoksa ve auto-pin açıksa konuşan kişi sabitlenir.
   const manualIds = state.pinnedPeerIds.filter(id => document.getElementById(`tile-${id}`));
   const isAuto = manualIds.length === 0 && state.autoPinEnabled && !!state.speakingPeerId;
-  const pinIds = manualIds.length ? manualIds : (isAuto ? [state.speakingPeerId] : []);
+  const pinIds = (manualIds.length ? manualIds : (isAuto ? [state.speakingPeerId] : [])).slice(0, pinLimiti());
 
   if (pinIds.length && count > 1) {
     const pinnedTiles = pinIds.map(id => document.getElementById(`tile-${id}`)).filter(Boolean);
@@ -873,7 +886,7 @@ function uygulaVarsayilanPin() {
     state.varsayilanPinId = null;
   }
   if (state.hostId && !state.varsayilanPinId && !state.pinnedPeerIds.includes(state.hostId)
-      && state.pinnedPeerIds.length < MAX_PIN) {
+      && state.pinnedPeerIds.length < pinLimiti()) {
     state.pinnedPeerIds.unshift(state.hostId);
     state.varsayilanPinId = state.hostId;
   }
@@ -891,8 +904,8 @@ function togglePin(peerId) {
     state.pinnedPeerIds.splice(idx, 1);
     showToast('Pin kaldırıldı');
   } else {
-    if (state.pinnedPeerIds.length >= MAX_PIN) {
-      showToast(`En fazla ${MAX_PIN} kişi sabitlenebilir`);
+    if (state.pinnedPeerIds.length >= pinLimiti()) {
+      showToast(`En fazla ${pinLimiti()} kişi sabitlenebilir`);
       return;
     }
     state.pinnedPeerIds.push(peerId);

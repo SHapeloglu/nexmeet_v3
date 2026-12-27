@@ -281,7 +281,13 @@ async function joinMeetingIc() {
   }
 
   showScreen('meeting');
-  initMeetingUI();
+  // Arayüz kurulurken çıkan bir hata sinyalleşme bağlantısını engellememeli; kullanıcı da nedeni görmeli.
+  try {
+    initMeetingUI();
+  } catch (e) {
+    console.error('Toplantı arayüzü hatası:', e);
+    showToast(`Arayüz hatası: ${e.name}: ${e.message}`);
+  }
   connectWebSocket();
 }
 
@@ -356,7 +362,16 @@ function connectWebSocket() {
   // DİKKAT: join token WebSocket adresinde sorgu parametresi olarak gider; sunucu erişim günlüklerine düşebilir
   // (sunucu günlüğü bu değeri maskeler, backend/main.py: TokenMaskeFiltresi).
   const url = `${proto}://${location.host}/ws/${encodeURIComponent(state.roomId)}/${encodeURIComponent(state.peerId)}?token=${encodeURIComponent(state.joinToken)}`;
-  state.ws = new WebSocket(url);
+  try {
+    state.ws = new WebSocket(url);
+  } catch (e) {
+    // Tarayıcı bağlantıyı hiç başlatmadı (ör. eski Safari'de CSP engeli): yeniden denemek sonucu değiştirmez.
+    console.error('WebSocket açılamadı:', e);
+    state.ws = null;
+    showToast(`Odaya bağlanılamadı (tarayıcı engeli): ${e.name}`);
+    addSystemMessage(`Odaya bağlanılamadı: ${e.name}: ${e.message}`);
+    return;
+  }
 
   state.ws.onopen = () => {
     console.log('WS connected');
@@ -787,7 +802,9 @@ function pinGridBoyutu(n) {
 }
 
 // Ekran genişliği değişince (ör. telefon döndürülünce) düzen yeniden hesaplanır.
-MOBIL_MQ.addEventListener('change', () => updateGrid());
+// iOS 13 ve öncesinde MediaQueryList.addEventListener yoktur; addListener kullanılır.
+if (MOBIL_MQ.addEventListener) MOBIL_MQ.addEventListener('change', () => updateGrid());
+else MOBIL_MQ.addListener(() => updateGrid());
 
 /**
  * Video kutularını (tile) ekran düzenine göre yerleştirir.

@@ -356,3 +356,35 @@
 - Yapılandırma dosyası için ayrı yedek yok; `docker-compose.yml` yedeği `docker-compose.yml.yedek-coturn2` mevcut.
 
 **Sıradaki adım:** Mobil veya kurumsal ağdan bir toplantı testi; TURN üzerinden medya akışının gözlenmesi.
+
+## 2026-12-18 → 2026-12-23 — Sabit düzen, mobil, AutoSleep, test ortamı
+
+**Yapılanlar (birleşen PR'lar, canlıya dağıtıldı):**
+- PR #44 (`feat/coklu-pin`): En fazla 10 kişi sabitlenebilir. Sabit alan ızgarası: 1 → tam alan, 2 → yan yana (1x2), 3–4 → 2x2, 5–6 → 2x3, 7–8 → 2x4, 9–10 → 2x5. Kalanlar kenar çubuğunda.
+- PR #46 (`feat/ev-sahibi-pin`): Oda sahibi her katılımcının listesinde varsayılan sabit kişi olur; ev sahibi değişince güncellenir. Kişi kendi ekranında kaldırabilir (sunucu zorlamaz).
+- PR #48: Masaüstü sabit düzende kenar çubuğu tüm yüksekliği kullanır, kutular eşit paylaşır.
+- PR #49: Mobil sabit düzen: kenar çubuğu alt yatay şerit; mobilde en fazla 6 sabit, düzen 1x1, 2x1, 2x2, 2x3. Masaüstü sınırı 10 kaldı.
+- AutoSleep (`/opt/autosleep/ek_projeler.py`): `nexmeet` ve `nexmeet.powerbiegitimi.com` girişlerine `zaman_asimi: 1800` (30 dk) eklendi. Yedek: `ek_projeler.py.yedek-20261218-1411`.
+- Test ortamı: `testmeet.powerbi.com.tr` (HTTPS, Let's Encrypt). nginx `testmeet` sitesi → `127.0.0.1:8012`. Konteyner `nexmeet-test` (`/opt/nexmeet-test`, ayrı compose projesi, `main` kodu). Veritabanı `nexmeet_test` (uygulama kullanıcısına yalnız bu veritabanı için yetki). Posta dosya tabanlı (`MAIL_BACKEND=file`). TURN ve TTS canlıdakiler paylaşılıyor. AutoSleep bu konteyneri yönetmiyor.
+
+**Hatalar ve düzeltmeler:**
+- PR #45 yanlışlıkla `feat/coklu-pin` dalına birleşti, bu yüzden ev sahibi pini `main`'e girmedi. Aynı değişiklik PR #46 ile `main`'e alındı.
+- Masaüstü sabit kuralları mobil kurallarını eziyordu (kaynak sırası), kenar çubuğu telefonda dikey kalıyordu. PR #49 ile masaüstü kuralları `min-width: 601px` içine alındı.
+- İlk canlıya alımda (PR #44 sonrası) tarayıcı önbelleği eski CSS/JS'yi gösterdi; sunucu `Cache-Control` göndermiyor. Sert yenileme ile çözüldü. Kalıcı çözüm için statik dosyalara önbellek süresi önerildi, onay bekliyor.
+- Kenar çubuğu kutuları sabit 120 px idi ve alan boş kalıyordu. PR #48 ile düzeltildi.
+
+**Açık kararlar ve sorunlar:**
+- PR #47 (`feat/oda-kodu-min`): Elle yazılan oda kodu en az 8 karakter (yalnız tarayıcı tarafı). Açık, birleşmedi. Sunucu tarafı kuralı için testlerdeki kısa oda kodları güncellenmeli ve test çalıştırıcısı yeniden kurulmalı.
+- iPhone (Opera, Firefox, WebKit tabanlı): Katılım token'ı alınıyor ama WebSocket açılmıyor veya kısa sürede kapanıyor. Wi-Fi'daki Windows aynı ağda sorunsuz bağlanıyor. Kök neden kesin değil; katılım akışındaki bir JavaScript hatası olabilir. Hata görünürlüğü değişikliği önerildi, onay bekliyor. Sunucu kayıtları oda kopmalarının bir kısmını açıklıyor: 13:46–13:48'de AutoSleep konteynerleri durdurup yeniden başlatmış, bu da bellekteki odaları ve token'ları sıfırladı.
+- Oda kodları büyük-küçük harfe duyarlı: `Cc`, `CC`, `cc` ayrı odalar. Kullanıcılar aynı odada olmadığı için birbirini görmedi.
+- Bir toplantıda 5 kişi görünüyor ama 4 kutu var. Beşinci kişinin kutusu oluşmuyor. Henüz tekrar üretilemedi.
+- Kayıt (MediaRecorder) ekrandaki düzenden bağımsız: sabit düzen yok sayılıyor, videolar hücreye esnetilerek çiziliyor (`startRecording`, app.js ~1172–1210). Düzeltme için ayrı dal önerildi, onay bekliyor.
+- Ekran paylaşımı sırasında ekran verimsiz kullanılıyor (üst çubuk, kontrol çubuğu, 180 px kenar çubuğu). Tasarım önerisi verildi, onay bekliyor.
+- Zoom benzeri hesaplanmış kutu düzeni (en büyük kutu, 16:9 korunur) önerildi, uygulanmadı.
+
+**Kararlar:**
+- Canlıya alma her seferinde açık onayla yapıldı. Her dağıtım öncesi `/opt/nexmeet/src.yedek-<tarih>` yedeği alındı.
+- Test ortamı, değişiklikleri canlıya almadan önce doğrulamak için kuruldu. Yeni dallar önce `nexmeet-test` üzerinde denenecek.
+- Konuşma geçmişi T3 Code'dan Claude Code'a aktarılamaz. Proje ve notlar bu dosyalar ve repo üzerinden taşınır.
+
+**Sıradaki adım:** Kayıt düzeltmesi ve sabit/paylaşım düzeni için ayrı dallar; `testmeet` üzerinde doğrulama; iPhone WebSocket sorununda hata görünürlüğü değişikliği; PR #47 kararı.

@@ -3,9 +3,11 @@
 ## 🔜 Sıradaki
 
 - [ ] 🟠 **Test ortamı doğrulaması (`testmeet.powerbi.com.tr`):** Kurulum 2026-12-23'te tamam (`nexmeet-test`, `nexmeet_test`). Test kullanıcılarıyla kayıt/doğrulama ve yeni dalların denemesi bekliyor.
-- [ ] 🟠 **Kayıt düzeni:** `startRecording` (app.js) sabit düzeni yok sayıyor, videoları esnetiyor. Oran koruma + ekran düzeniyle aynı mantık. Yeni dal, önce testmeet.
+- [ ] 🟠 **Kayıt düzeni:** Dal `fix/kayit-duzeni`: kayıt ekrandaki düzeni ve oranları korur. testmeet'te gerçek toplantıyla deneme ve canlıya alma bekliyor.
+- [ ] 🟠 **Kayıtta diğer katılımcıların sesi yok:** `startRecording` yalnız yerel mikrofonu ekliyor. Seslerin karıştırılması (AudioContext) için karar bekliyor.
+- [ ] 🟠 **Sekme arka plandayken kayıt donuyor:** Çizim `requestAnimationFrame` ile; tarayıcı gizli sekmede durdurur (kod okuması, denenmedi). Başka pencere paylaşırken kayıtta önemli.
 - [ ] 🟠 **Ekran paylaşımı düzeni:** Paylaşım sırasında tam alan, kenarda küçük katılımcı şeridi, kontrol çubuğu otomatik gizlenir. Onay bekliyor.
-- [ ] 🟠 **iPhone'da odaya bağlanamama (Opera/Firefox):** Token alınıyor, WebSocket açılmıyor. Hata görünürlüğü değişikliği önerildi (onay bekliyor). Safari sonucu alınamadı.
+- [ ] 🟠 **iPhone'da odaya bağlanamama:** Neden CSP `connect-src` (iOS 15.3 ve öncesi). PR #51 ile düzeltildi, 2026-12-27'de canlıda. Gerçek iPhone'da doğrulama bekliyor.
 - [ ] 🟡 **5. katılımcı kutusu oluşmuyor:** Üst çubukta "5 kişi", ekranda 4 kutu. Tekrar üretilemedi.
 - [ ] 🟡 **PR #47 (`feat/oda-kodu-min`) açık:** Elle yazılan oda kodu en az 8 karakter (yalnız tarayıcı). Sunucu kuralı için testlerdeki kısa kodlar güncellenmeli.
 - [ ] 🟡 **Oda kodu büyük-küçük harf:** `Cc`/`CC` ayrı oda. Büyük-küçük harf duyarsızlaştırma kararı bekliyor.

@@ -139,6 +139,21 @@ async def veritabani_hatasi(_request: Request, exc: pymysql.MySQLError):
 
 app.include_router(auth.router)
 
+def _csp_ws_kaynaklari(originler) -> bytes:
+    """
+    İzinli origin'lerin WebSocket karşılıkları (https→wss, http→ws), CSP connect-src için boşlukla ayrılmış.
+    Gerekçe: eski WebKit (iOS 15.3 ve öncesi, WebKit bug 201591) connect-src 'self' ifadesini wss:// ile
+    eşleştirmez; adres açıkça yazılmazsa iPhone'da sinyalleşme bağlantısı tarayıcıda engellenir.
+    Başlığı bozabilecek (joker, boşluk, ';' vb.) değerler atlanır.
+    """
+    kaynaklar = []
+    for origin in originler:
+        m = re.fullmatch(r"(https?)://([A-Za-z0-9.\-]+(?::\d+)?)/?", origin)
+        if m:
+            kaynaklar.append(f"{'wss' if m.group(1) == 'https' else 'ws'}://{m.group(2)}")
+    return " ".join(dict.fromkeys(kaynaklar)).encode("ascii")
+
+
 class GuvenlikBasliklari:
     """Her HTTP yanıtına temel güvenlik başlıklarını ekler (zaten varsa dokunmaz). WebSocket'e karışmaz."""
 
@@ -150,7 +165,8 @@ class GuvenlikBasliklari:
         b"content-security-policy": (
             b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             b"font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; "
-            b"media-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+            b"media-src 'self' blob: data:; connect-src " + b" ".join([b"'self'", _csp_ws_kaynaklari(ALLOWED_ORIGINS)]).strip()
+            + b"; object-src 'none'; base-uri 'self'; "
             b"form-action 'self'; frame-ancestors 'none'"
         ),
     }

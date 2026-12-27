@@ -2,6 +2,23 @@
 
 ## 🔜 Sıradaki
 
+- [ ] 🟠 **Test ortamı doğrulaması (`testmeet.powerbi.com.tr`):** Kurulum 2026-12-23'te tamam (`nexmeet-test`, `nexmeet_test`). Test kullanıcılarıyla kayıt/doğrulama ve yeni dalların denemesi bekliyor.
+- [ ] 🟠 **Kayıt düzeni:** `startRecording` (app.js) sabit düzeni yok sayıyor, videoları esnetiyor. Oran koruma + ekran düzeniyle aynı mantık. Yeni dal, önce testmeet.
+- [ ] 🟠 **Ekran paylaşımı düzeni:** Paylaşım sırasında tam alan, kenarda küçük katılımcı şeridi, kontrol çubuğu otomatik gizlenir. Onay bekliyor.
+- [ ] 🟠 **iPhone'da odaya bağlanamama (Opera/Firefox):** Token alınıyor, WebSocket açılmıyor. Hata görünürlüğü değişikliği önerildi (onay bekliyor). Safari sonucu alınamadı.
+- [ ] 🟡 **5. katılımcı kutusu oluşmuyor:** Üst çubukta "5 kişi", ekranda 4 kutu. Tekrar üretilemedi.
+- [ ] 🟡 **PR #47 (`feat/oda-kodu-min`) açık:** Elle yazılan oda kodu en az 8 karakter (yalnız tarayıcı). Sunucu kuralı için testlerdeki kısa kodlar güncellenmeli.
+- [ ] 🟡 **Oda kodu büyük-küçük harf:** `Cc`/`CC` ayrı oda. Büyük-küçük harf duyarsızlaştırma kararı bekliyor.
+- [ ] 🟡 **Statik dosya önbelleği:** Sunucu `Cache-Control` göndermiyor; eski JS/CSS önbellekten gösterilebiliyor. Kısa süreli önbellek önerildi, onay bekliyor.
+- [ ] 🟡 **Hesaplanmış kutu düzeni (Zoom benzeri):** Önerildi, uygulanmadı.
+- [ ] 🟡 **Oda sahibi pini:** Yalnız kendi ekranında kaldırılabilir; sunucu zorlamaz. Meet'teki "herkes için" pinine benzemiyor, bilinçli karar.
+- [x] 2026-12-23 ✅ ~~**Test ortamı kurulumu**~~ — sertifika, nginx (`testmeet` → 127.0.0.1:8012), `nexmeet_test` veritabanı, `nexmeet-test` konteyneri (`/opt/nexmeet-test`), dosya tabanlı posta. Canlıya dokunulmadı.
+- [x] 2026-12-23 ✅ ~~**AutoSleep uyutma eşiği**~~ — `nexmeet` girişleri 30 dk (`zaman_asimi: 1800`). Oda kopmalarının bir kısmı uyutma/uyandırmaya bağlı (13:46–13:48).
+- [x] 2026-12-18 ✅ ~~**Mobil sabit düzen**~~ — PR #49 (kenar çubuğu alt şerit, en fazla 6 sabit).
+- [x] 2026-12-18 ✅ ~~**Kenar çubuğu taşması**~~ — PR #48.
+- [x] 2026-12-18 ✅ ~~**Oda sahibi varsayılan pini**~~ — PR #46 (önce #45 yanlış dala birleşti).
+- [x] 2026-12-18 ✅ ~~**Çoklu pin (en fazla 10)**~~ — PR #44.
+
 - [x] 2026-12-17 ✅ ~~**Alan adı değişikliği**~~ — canlı adres `nexmeet.powerbi.com.tr` (DNS A kaydı eklendi). `PUBLIC_BASE_URL` ve `ALLOWED_ORIGINS` yeni adrese çevrildi, konteynerler başlatıldı, duman testi geçti.
 - [ ] 🟠 **Yeni adla mail testi:** doğrulama ve sıfırlama mailleri yeni bağlantılarla gönderilip tarayıcıda denenecek.
 - [ ] 🟠 **Tarayıcıda uçtan uca test (yeni adres):** giriş, toplantı, yükleme, sohbet, TTS. Sunucu tarafı duman testi 2026-12-15'te geçti.

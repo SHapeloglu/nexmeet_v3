@@ -420,3 +420,9 @@
 **Denenemeyenler:** Gerçek toplantıda kayıt; arka plandaki sekmede uzak video karelerinin yenilenmesi (tarayıcıya bağlı).
 
 **Sıradaki adım:** testmeet'te iki hesapla gerçek deneme; sonra PR #52 birleştirme ve canlıya alma onayı.
+
+## 2026-12-30 (sonra) — PR #52 canlıda; md durumu eşitlendi
+
+**Yapılanlar:** PR #52 `main` `fe73608` ile canlıda. Sunucudaki `README.md`'deki durum satırı güncellendi (önceki sürüm `README.md.yedek-20261230c`). `main` üzerindeki `task.md` ve `session.md` içinde PR #52'nin "onay bekliyor" ifadeleri canlıya alındı olarak düzeltildi (docs PR).
+
+**Sıradaki adım:** Gerçek toplantıda kayıt sesi ve düzeni denemesi; iPhone denemesi; PR #53 testmeet'te gerçek ekran paylaşımıyla denenecek.

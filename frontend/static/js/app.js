@@ -231,6 +231,12 @@ async function joinMeetingIc() {
     return;
   }
 
+  // Kendi oda kodunu yazanlar en az ODA_KODU_MIN karakter kullanmalı (kısa kodlar tahmin edilebilir).
+  if (roomInput && roomInput.length < ODA_KODU_MIN) {
+    showToast(`Oda kodu en az ${ODA_KODU_MIN} karakter olmalı (boş bırakırsanız otomatik üretilir)`);
+    return;
+  }
+
   state.roomId = roomInput || generateId(8);
 
   // Ensure we have a stream
@@ -790,6 +796,9 @@ const MOBIL_MQ = window.matchMedia('(max-width: 600px)');
 function pinLimiti() {
   return MOBIL_MQ.matches ? MAX_PIN_MOBIL : MAX_PIN;
 }
+
+/** Elle yazılan oda kodunun en az uzunluğu. */
+const ODA_KODU_MIN = 8;
 
 /**
  * Sabitli kişi sayısına göre sabit alan ızgarasının boyutunu döndürür.

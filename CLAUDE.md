@@ -40,5 +40,8 @@ Ortam değişkenleri: `SECRET_KEY, ALLOWED_ORIGINS, MAX_FILE_SIZE_MB, UPLOADS_DI
 - Ajan iki yerde: `agent/` (kaynak) ve `frontend/static/agent/` (kullanıcıya indirilen kopya). Ajan değişince iki yer birlikte güncellenmeli; eşitlik her değişiklikte kontrol edilmeli.
 - Join token'lar ve kontrol oturumları bellekte tutulur; her yeniden başlatma (ör. `docker restart`) hepsini geçersiz kılar. `SECRET_KEY` okunur ama hiçbir yerde kullanılmaz (token'lar `secrets.token_urlsafe` ile rastgele üretilir, imzalanmaz); tanımsızsa değeri yine de her başlatmada rastgele üretilir ve etkisizdir.
 - **Public repo:** `uploads/` izlenmez (`.gitignore`); kullanıcı dosyaları git geçmişinden de temizlendi (2026-11-09). `.env` asla commit edilmez, IP/anahtar/parola yazma. Gerçek değerler yalnız sunucudaki env dosyalarında.
-- Frontend: `frontend/static/js/app.js` (~2.050 satır) ana uygulama; state nesnesi en üstte. Üyelik sayfaları `auth.js` ve `hesabim.js` içinde.
+- Frontend: `frontend/static/js/app.js` (~2.360 satır) ana uygulama; state nesnesi en üstte. Üyelik sayfaları `auth.js` ve `hesabim.js` içinde.
+- **Test ortamı:** `https://testmeet.powerbi.com.tr` (`/opt/nexmeet-test`, konteyner `nexmeet-test`, `127.0.0.1:8012`, veritabanı `nexmeet_test`). Yeni dallar önce burada denenir; canlıya yalnız kullanıcı onayıyla alınır. Ayrıntı: `architect.md` → Dağıtım.
+- **CSP tuzağı:** `connect-src` içinde `ALLOWED_ORIGINS` adreslerinin `wss://` karşılığı bulunmalı; yalnız `'self'` iOS 15.3 ve öncesinde WebSocket'i engeller. Yeni alan adı eklerken `ALLOWED_ORIGINS`'i de güncelleyin.
+- **Kayıt (`startRecording`):** ekrandaki düzeni tuvale çizer; `.video-tile` / `.pinned-area` / `.sidebar-tiles` yapısı veya CSS sınıfları değişirse kayıt düzeni de denenmeli.
 - Oturum sonunda `session.md`'ye kayıt düş, `task.md`'yi güncelle.

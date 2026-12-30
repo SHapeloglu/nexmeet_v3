@@ -43,5 +43,5 @@ Ortam değişkenleri: `SECRET_KEY, ALLOWED_ORIGINS, MAX_FILE_SIZE_MB, UPLOADS_DI
 - Frontend: `frontend/static/js/app.js` (~2.360 satır) ana uygulama; state nesnesi en üstte. Üyelik sayfaları `auth.js` ve `hesabim.js` içinde.
 - **Test ortamı:** `https://testmeet.powerbi.com.tr` (`/opt/nexmeet-test`, konteyner `nexmeet-test`, `127.0.0.1:8012`, veritabanı `nexmeet_test`). Yeni dallar önce burada denenir; canlıya yalnız kullanıcı onayıyla alınır. Ayrıntı: `architect.md` → Dağıtım.
 - **CSP tuzağı:** `connect-src` içinde `ALLOWED_ORIGINS` adreslerinin `wss://` karşılığı bulunmalı; yalnız `'self'` iOS 15.3 ve öncesinde WebSocket'i engeller. Yeni alan adı eklerken `ALLOWED_ORIGINS`'i de güncelleyin.
-- **Kayıt (`startRecording`):** ekrandaki düzeni tuvale çizer; `.video-tile` / `.pinned-area` / `.sidebar-tiles` yapısı veya CSS sınıfları değişirse kayıt düzeni de denenmeli.
+- **Kayıt (`startRecording`):** ekrandaki düzeni tuvale çizer; `.video-tile` / `.pinned-area` / `.sidebar-tiles` yapısı veya CSS sınıfları değişirse kayıt düzeni de denenmeli. Ses karışımı kutulardaki `<video>` akışlarından alınır; çizim döngüsü `static/js/kayit-zamanlayici.js` Worker'ıdır (CSP `script-src 'self'` bu dosyaya izin verir, `blob:` Worker çalışmaz).
 - Oturum sonunda `session.md`'ye kayıt düş, `task.md`'yi güncelle.

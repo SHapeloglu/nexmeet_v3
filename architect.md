@@ -35,7 +35,7 @@ nginx (nexmeet.powerbi.com.tr) → FastAPI backend/main.py + auth.py (Docker kon
 ## Frontend (`frontend/static/js/app.js`)
 
 - **Izgara ve sabitleme:** `updateGrid` kutuları düzenler. Katılımcı sayısına göre ızgara (`count-N`) ya da sabitleme düzeni (`.pinned-area` + `.sidebar-tiles`). Masaüstünde en fazla 10, mobilde (en fazla 600 px) en fazla 6 kişi sabitlenir; mobilde sabitlenmeyenler altta yatay şeritte görünür. Ev sahibi her istemcide varsayılan olarak sabitlidir, kişi bunu yalnız kendi ekranında kaldırabilir.
-- **Kayıt:** `startRecording` ekrandaki düzeni her karede bir tuvale çizer (`kayitKaresiCiz`). Kutuların yeri `getBoundingClientRect` ile okunur, görüntü oranları korunur. Yatay ekranda 1280x720, dikey ekranda 720x1280. Kayda yalnız kaydı yapanın mikrofonu girer; sekme arka plandayken kayıt donabilir (`task.md`).
+- **Kayıt:** `startRecording` ekrandaki düzeni her karede bir tuvale çizer (`kayitKaresiCiz`). Kutuların yeri `getBoundingClientRect` ile okunur, görüntü oranları korunur. Yatay ekranda 1280x720, dikey ekranda 720x1280. Ses: kendi mikrofonumuz ve kutulardaki uzak akışlar Web Audio ile tek karışıma toplanır (`kayitSesiKur`, `kayitSesiniGuncelle`); kayıt sırasında girip çıkanlar otomatik eklenir/çıkarılır. Çizim döngüsü `static/js/kayit-zamanlayici.js` Worker'ıyla (25 fps) sürer, çünkü arka plandaki sekmede `requestAnimationFrame` durur. Arka planda uzak videoların kareleri tarayıcıya bağlı olarak donabilir; sekmeye dönünce uyarı çıkar (`task.md`).
 - **Bağlantı hataları:** WebSocket açılamazsa neden ekranda gösterilir (`connectWebSocket`).
 
 ## Uzak Kontrol

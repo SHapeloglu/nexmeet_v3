@@ -6,7 +6,6 @@
 - Oda/sohbet durumunu Redis'e taşıyıp çoklu worker desteği.
 - Bekleme odası / host onayı, oda şifresi.
 - Sunucu tarafı kayıt.
-- Kayda tüm katılımcıların sesini karıştırma (şu an yalnız yerel mikrofon) ve sekme arka plandayken donmayı önleme.
 - Hesabım: oturum açıkken parola değiştirme (şu an yalnız parola sıfırlama ve hesap silme var).
 - Testleri CI'da (ör. GitHub Actions, geçici MySQL konteyneriyle) otomatik çalıştırma.
 

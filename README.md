@@ -16,7 +16,7 @@ WebRTC tabanlı video konferans: **anlık konuşma çevirisi (TR → EN)**, **uz
 | 🕹️ Uzak Masaüstü Kontrolü | Karşı tarafın onayıyla fare/klavye kontrolü (indirilebilir Python ajan) |
 | 📁 Dosya Paylaşımı | En fazla **50 MB**, uzantı doğrulaması, **1 saat sonra otomatik silinir** |
 | 💬 Sohbet | Oda geçmişli (son 50 mesaj) |
-| 🔴 Toplantı Kaydı | Tarayıcıda yerel kayıt, WebM indirme; kayıt ekrandaki düzeni (sabitleme, ekran paylaşımı) ve görüntü oranlarını korur |
+| 🔴 Toplantı Kaydı | Tarayıcıda yerel kayıt, WebM indirme; kayıt ekrandaki düzeni (sabitleme, ekran paylaşımı) ve görüntü oranlarını korur, tüm katılımcıların sesini içerir |
 | 📌 Sabitleme | Masaüstünde en fazla 10, mobilde en fazla 6 kişi sabitlenir; ev sahibi varsayılan olarak sabittir |
 | 🔒 Token Tabanlı Erişim | Katılımcı başına 1 saatlik join token; `peer_id` sunucuda üretilir |
 | 👤 Üyelik | E-posta doğrulamalı kayıt; toplantıya yalnız giriş yapmış üyeler katılır |

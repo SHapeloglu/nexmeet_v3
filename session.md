@@ -409,3 +409,14 @@
 - Mobil alt şeritte PR #49 ile düşen `display: flex` geri eklendi (kutular alt alta diziliyordu).
 - Başsız Chromium'da sahte akışlarla denendi (masaüstü ve mobil, ızgara ve ekran paylaşımı). Gerçek toplantıda denenmedi.
 - Bulunan, düzeltilmeyen: kayda yalnız yerel mikrofon giriyor; gizli sekmede kayıt donuyor (`task.md`).
+
+## 2026-12-30 — Kayıtta ses karışımı ve arka plan zamanlayıcısı (dal `fix/kayit-duzeni`, PR #52)
+
+**Yapılanlar:**
+- Kayda tüm katılımcıların sesi giriyor (Web Audio karışımı); kayıt sırasında giren/çıkan kişinin sesi otomatik eklenir/çıkarılır. Denendi: üç sahte akış (440/880/1320 Hz), biri kayıt ortasında girip biri çıkarken; kayıttaki frekans analizi beklenen kişileri gösterdi.
+- Çizim döngüsü `requestAnimationFrame` yerine `frontend/static/js/kayit-zamanlayici.js` Worker'ına taşındı (arka planda kısılmaz). Sitenin CSP'siyle çalıştığı Chrome'da denendi. Sekme arka planda kalıp dönülünce uyarı çıkar.
+- Belgeler (README, architect, CLAUDE, backlog, task) ve sunucudaki `/opt/nexmeet/*.md` güncellendi (önceki sürümler `*.yedek-20261230`).
+
+**Denenemeyenler:** Gerçek toplantıda kayıt; arka plandaki sekmede uzak video karelerinin yenilenmesi (tarayıcıya bağlı).
+
+**Sıradaki adım:** testmeet'te iki hesapla gerçek deneme; sonra PR #52 birleştirme ve canlıya alma onayı.

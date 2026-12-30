@@ -32,6 +32,8 @@ const state = {
   camEnabled: true,
   screenSharing: false,
   recording: false,
+  kayitTemizle: null,      // kayıt zamanlayıcısını ve ses karışımını kapatan işlev
+  kayitGizliKaldi: false,  // kayıt sırasında sekme arka planda kaldı mı
   mediaRecorder: null,
   recordedChunks: [],
   chatOpen: false,
@@ -1313,6 +1315,65 @@ function kayitIsimCiz(ctx, tile, k) {
 }
 
 /**
+ * Kayıt için ses karışımı kurar: her akışın sesi tek bir hedefe (MediaStreamDestination) toplanır.
+ * Kaynaklar akış nesnesine göre tutulur; kayıt sırasında giren/çıkan kişilerin sesi kayitSesiniGuncelle ile eklenir/çıkarılır.
+ * Karışım hoparlöre bağlanmaz (kendi sesimiz yankılanmaz). Web Audio yoksa null döner; kayıt yalnız yerel sesle sürer.
+ */
+function kayitSesiKur() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  const ctx = new AC();
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  return { ctx, hedef: ctx.createMediaStreamDestination(), kaynaklar: new Map() };
+}
+
+/**
+ * Karışıma girmesi gereken akışları belirler (kendi mikrofonumuz + kutulardaki uzak videoların akışı) ve farkı uygular.
+ * Her karede çağrılır; yeni gelenin sesi hemen karışıma girer, giden kişinin kaynağı bağlantıdan çıkarılır.
+ */
+function kayitSesiniGuncelle(ses) {
+  const gerekli = new Set();
+  if (state.localStream && state.localStream.getAudioTracks().length) gerekli.add(state.localStream);
+  document.querySelectorAll('#videoGrid .video-tile:not(.local) video').forEach(v => {
+    const akis = v.srcObject;
+    if (akis && akis.getAudioTracks && akis.getAudioTracks().length) gerekli.add(akis);
+  });
+  gerekli.forEach(akis => {
+    if (ses.kaynaklar.has(akis)) return;
+    try {
+      const kaynak = ses.ctx.createMediaStreamSource(akis);
+      kaynak.connect(ses.hedef);
+      ses.kaynaklar.set(akis, kaynak);
+    } catch (e) { /* ses parçası henüz hazır değil; sonraki karede yeniden denenir */ }
+  });
+  ses.kaynaklar.forEach((kaynak, akis) => {
+    if (!gerekli.has(akis)) {
+      try { kaynak.disconnect(); } catch (e) {}
+      ses.kaynaklar.delete(akis);
+    }
+  });
+}
+
+/**
+ * Kayıt karelerini 25 fps çizen zamanlayıcıyı başlatır: fn her tikte çağrılır. Dönen işlev zamanlayıcıyı durdurur.
+ * Worker kullanılır, çünkü sekme arka plandayken requestAnimationFrame durur ve normal zamanlayıcılar saniyede 1 kereye iner.
+ * Worker açılamazsa (ör. çok eski tarayıcı) requestAnimationFrame'e düşer.
+ */
+function kayitZamanlayiciBaslat(fn) {
+  try {
+    const w = new Worker('/static/js/kayit-zamanlayici.js');
+    w.onmessage = fn;
+    w.postMessage({ komut: 'basla', aralik: 40 });
+    return () => { w.postMessage({ komut: 'dur' }); w.terminate(); };
+  } catch (e) {
+    let acik = true;
+    const dongu = () => { if (!acik) return; fn(); requestAnimationFrame(dongu); };
+    requestAnimationFrame(dongu);
+    return () => { acik = false; };
+  }
+}
+
+/**
  * Toplantı görüntüsünü kayıt altına alır.
  * Ekrandaki düzen her karede bir tuvale (canvas) çizilir (yatay ekranda 1280x720, dikey ekranda 720x1280), tuval görüntüsü ve yerel ses MediaRecorder ile WebM olarak kaydedilir.
  * Kayıt bittiğinde downloadRecording dosyayı indirir. Tarayıcı MediaRecorder desteklemezse hata mesajı gösterilir.
@@ -1327,23 +1388,27 @@ async function startRecording() {
     canvas.height = dikey ? 1280 : 720;
     const ctx = canvas.getContext('2d');
 
+    const ses = kayitSesiKur();
+    if (ses) kayitSesiniGuncelle(ses);
+
     /**
-     * Kayıt sırasında her karede çağrılır (requestAnimationFrame): ekrandaki düzeni çizer, sonraki kareyi planlar.
-     * Kayıt durunca kendini durdurur. Tek karede hata olursa kayıt kesilmez.
+     * Kayıt sırasında her tikte çağrılır: ekrandaki düzeni çizer, ses karışımını günceller.
+     * Tek karede hata olursa kayıt kesilmez.
      */
     const drawFrame = () => {
       if (!state.recording) return;
       try {
         kayitKaresiCiz(ctx, canvas.width, canvas.height);
+        if (ses) kayitSesiniGuncelle(ses);
       } catch (e) {
         console.error('Kayıt karesi çizilemedi:', e);
       }
-      requestAnimationFrame(drawFrame);
     };
 
     const canvasStream = canvas.captureStream(25);
-    const audioTracks = [];
-    if (state.localStream) audioTracks.push(...state.localStream.getAudioTracks());
+    // Ses: tüm katılımcıların karışımı. Web Audio yoksa yalnız kendi mikrofonumuz.
+    const audioTracks = ses ? ses.hedef.stream.getAudioTracks()
+      : (state.localStream ? state.localStream.getAudioTracks() : []);
 
     const combinedStream = new MediaStream([
       ...canvasStream.getVideoTracks(),
@@ -1362,7 +1427,12 @@ async function startRecording() {
     state.mediaRecorder.start(1000);
 
     state.recording = true;
-    requestAnimationFrame(drawFrame);
+    state.kayitGizliKaldi = document.hidden;
+    state.kayitTemizle = () => {
+      durdurZamanlayici();
+      if (ses) ses.ctx.close().catch(() => {});
+    };
+    const durdurZamanlayici = kayitZamanlayiciBaslat(drawFrame);
 
     document.getElementById('recordBtn').classList.add('recording');
     document.getElementById('recordIndicator').style.display = 'flex';
@@ -1374,12 +1444,25 @@ async function startRecording() {
   }
 }
 
+// Kayıt sırasında sekme arka plana geçerse tarayıcı karşı taraf videolarının karelerini yenilemeyi bırakabilir.
+// Çizim döngüsü durmaz (Worker), ama kayıttaki görüntü o sürede donmuş olabilir; kullanıcı dönünce uyarılır.
+document.addEventListener('visibilitychange', () => {
+  if (!state.recording) return;
+  if (document.hidden) {
+    state.kayitGizliKaldi = true;
+  } else if (state.kayitGizliKaldi) {
+    state.kayitGizliKaldi = false;
+    showToast('Kayıt sırasında bu sekme arka plandaydı; o sürede görüntü donmuş olabilir. Ses kaydedilmeye devam etti.');
+  }
+});
+
 /**
  * Kaydı durdurur. MediaRecorder durunca onstop olayı downloadRecording'i çağırıp dosyayı indirir.
  */
 function stopRecording() {
   state.recording = false;
   state.mediaRecorder?.stop();
+  if (state.kayitTemizle) { state.kayitTemizle(); state.kayitTemizle = null; }
   document.getElementById('recordBtn').classList.remove('recording');
   document.getElementById('recordIndicator').style.display = 'none';
   sendSignal({ type: 'recording-stopped' });

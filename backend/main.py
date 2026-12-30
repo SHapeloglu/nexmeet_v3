@@ -947,12 +947,16 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str, peer_id: str):
                 }, exclude_peer=peer_id)
 
             elif msg_type == "media-state":
-                await manager.broadcast_to_room(room_id, {
+                durum = {
                     "type":  "media-state",
                     "from":  peer_id,
                     "audio": bool(data.get("audio")),
                     "video": bool(data.get("video")),
-                }, exclude_peer=peer_id)
+                }
+                # Ekran paylaşımı bilgisi yalnız gönderen verdiyse aktarılır (eski istemciler vermez; onların durumu değiştirilmez).
+                if "screen" in data:
+                    durum["screen"] = bool(data["screen"])
+                await manager.broadcast_to_room(room_id, durum, exclude_peer=peer_id)
 
             elif msg_type == "file-chunk":
                 if target_id:

@@ -111,6 +111,29 @@ def test_ayni_peer_ikinci_baglanti_eskisinin_yerine_gecer(istemci):
                 assert m["type"] == "chat" and m["from"] == p1
 
 
+# ─── Medya durumu ────────────────────────────────────────────────────────────
+
+def test_medya_durumu_ekran_bilgisini_yalniz_verildiyse_aktarir(istemci):
+    """media-state: 'screen' verilirse bool olarak diğerlerine aktarılır; verilmezse alan hiç eklenmez (eski istemcinin paylaşım durumu bozulmaz)."""
+    _oturum_ac(istemci)
+    t1, p1 = _join(istemci, "medya1")
+    t2, p2 = _join(istemci, "medya1")
+    with istemci.websocket_connect(f"/ws/medya1/{p2}?token={t2}") as gozlemci:
+        assert gozlemci.receive_json()["type"] == "room-joined"
+        with istemci.websocket_connect(f"/ws/medya1/{p1}?token={t1}") as gonderen:
+            assert gonderen.receive_json()["type"] == "room-joined"
+            assert gozlemci.receive_json()["type"] == "peer-joined"
+
+            gonderen.send_json({"type": "media-state", "audio": True, "video": False, "screen": 1})
+            m = gozlemci.receive_json()
+            assert m["type"] == "media-state" and m["from"] == p1
+            assert m["audio"] is True and m["video"] is False and m["screen"] is True
+
+            gonderen.send_json({"type": "media-state", "audio": True, "video": True})
+            m = gozlemci.receive_json()
+            assert m["type"] == "media-state" and "screen" not in m
+
+
 # ─── Ajan oturuma bağlı ──────────────────────────────────────────────────────
 
 def _onayli_oturum(c, kontrolcu_token, hedef_token, hedef_peer):

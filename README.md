@@ -12,7 +12,7 @@ WebRTC tabanlı video konferans: **anlık konuşma çevirisi (TR → EN)**, **uz
 |---------|----------|
 | 🎥 WebRTC Video/Ses | P2P bağlantı; sunucu yalnızca sinyalizasyon yapar |
 | 🌐 Anlık Çeviri | Türkçe konuşma → İngilizce sentezlenmiş ses (sabit ses, ses klonlama yok) |
-| 🖥️ Ekran Paylaşımı | Tüm ekran veya sekme |
+| 🖥️ Ekran Paylaşımı | Tüm ekran veya sekme; izleyenlerde paylaşılan ekran tüm alanı kaplar, katılımcılar kenarda küçük şeritte kalır, düğme çubukları hareketsizlikte gizlenir |
 | 🕹️ Uzak Masaüstü Kontrolü | Karşı tarafın onayıyla fare/klavye kontrolü (indirilebilir Python ajan) |
 | 📁 Dosya Paylaşımı | En fazla **50 MB**, uzantı doğrulaması, **1 saat sonra otomatik silinir** |
 | 💬 Sohbet | Oda geçmişli (son 50 mesaj) |

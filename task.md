@@ -6,7 +6,7 @@
 - [ ] 🟠 **Kayıt düzeni:** Dal `fix/kayit-duzeni`: kayıt ekrandaki düzeni ve oranları korur. testmeet'te gerçek toplantıyla deneme ve canlıya alma bekliyor.
 - [x] 2026-12-30 ✅ ~~**Kayıtta diğer katılımcıların sesi yok**~~ — dal `fix/kayit-duzeni`: tüm katılımcıların sesi Web Audio ile karıştırılıp kayda giriyor, kayıt sırasında girip çıkanlar da (3 frekanslı sahte akışla doğrulandı). Gerçek toplantıda denenmedi.
 - [ ] 🟠 **Sekme arka plandayken kayıt görüntüsü:** Çizim döngüsü artık Worker zamanlayıcısıyla (kısılmaz, CSP altında çalıştığı denendi). Ama tarayıcı arka plandaki sekmede uzak videoların karelerini yenilemeyi bırakabilir; bu denenemedi. Gerçek toplantıda NexMeet sekmesini arka plana alıp kayıt alınmalı. Dönüşte kullanıcıya uyarı çıkar.
-- [ ] 🟠 **Ekran paylaşımı düzeni:** Paylaşım sırasında tam alan, kenarda küçük katılımcı şeridi, kontrol çubuğu otomatik gizlenir. Onay bekliyor.
+- [ ] 🟠 **Ekran paylaşımı düzeni:** Dal `feat/ekran-paylasimi-duzeni` (PR #52 üzerine, taslak PR): paylaşılan ekran tüm alanı kaplar, kenarda dar şerit, çubuklar 3 sn sonra gizlenir; geç katılan da paylaşımı görür. Başsız Chrome'da denendi; testmeet'te gerçek paylaşımla deneme ve canlıya alma onayı bekliyor (önce PR #52).
 - [ ] 🟠 **iPhone'da odaya bağlanamama:** Neden CSP `connect-src` (iOS 15.3 ve öncesi). PR #51 ile düzeltildi, 2026-12-27'de canlıda. Gerçek iPhone'da doğrulama bekliyor.
 - [ ] 🟡 **5. katılımcı kutusu oluşmuyor:** Üst çubukta "5 kişi", ekranda 4 kutu. Tekrar üretilemedi.
 - [ ] 🟡 **PR #47 (`feat/oda-kodu-min`) açık:** Elle yazılan oda kodu en az 8 karakter (yalnız tarayıcı). Sunucu kuralı için testlerdeki kısa kodlar güncellenmeli.

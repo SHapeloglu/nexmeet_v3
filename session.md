@@ -420,3 +420,14 @@
 **Denenemeyenler:** Gerçek toplantıda kayıt; arka plandaki sekmede uzak video karelerinin yenilenmesi (tarayıcıya bağlı).
 
 **Sıradaki adım:** testmeet'te iki hesapla gerçek deneme; sonra PR #52 birleştirme ve canlıya alma onayı.
+
+## 2026-12-30 — Ekran paylaşımı düzeni (dal `feat/ekran-paylasimi-duzeni`, PR #52'nin üzerinde)
+
+**Yapılanlar:**
+- Başkası ekran paylaşırken paylaşılan kutu büyük alana alınır, diğerleri 164 px'lik kenar şeridine geçer; üst/alt çubuk görüntünün üstüne biner ve 3 sn hareketsizlikte gizlenir. Kendi paylaşımımız büyütülmez (sonsuz ayna olmasın). Elle sabitleme paylaşımın önüne geçer.
+- Geç katılan kişi paylaşımı tanımıyordu (`screen-share-started` yalnız o an gönderiliyordu). Düzeltme: backend `media-state` mesajında `screen` alanını aktarır (yalnız gönderen verdiyse); mevcut katılımcılar `peer-joined` üzerine durumlarını yeniden yollar; istemci kutu oluşmadan gelen durumu `state.uzakDurum`'da bekletir. Aynı mekanizma geç katılana mikrofon/kamera durumunu da taşır.
+- 128 test geçti (1 yeni: `media-state` `screen` alanı). Düzen Windows Chrome'da (başsız) masaüstü ve telefon boyutunda ekran görüntüsüyle denendi; sınıf durumları (paylaşım başlama/bitiş, elle sabit, kendi paylaşımı, geç katılan, çubuk gizleme/geri gelme) betikle doğrulandı.
+
+**Denenemeyenler:** Gerçek `getDisplayMedia` paylaşımı ve gerçek WebRTC ile karşı taraf; testmeet'e konmadı (orada PR #52 denenecek).
+
+**Not:** Test sırasında Windows C: sürücüsünde boş yer 0 GB'tı (benim geçici Chrome profillerim ~370 MB tutuyordu, silindi). Disk temizliği gerekir.

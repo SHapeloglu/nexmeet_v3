@@ -839,6 +839,31 @@ body.video-fit-cover .video-tile:not(.screen-share) video { object-fit: cover; }
   min-height: 0;
   height: 100%;
 }
+/* ── Ekran paylaşımı modu (JS: paylasimModunuAyarla) ── */
+/* Başkası ekran paylaşırken: paylaşılan ekran alanı doldurur, katılımcılar küçük şeritte kalır, */
+/* üst ve alt çubuk görüntünün üstüne biner ve hareketsizlikte gizlenir (body.ui-gizli). */
+body.paylasim-modu #meeting .topbar,
+body.paylasim-modu #meeting .controls-bar {
+  position: absolute; left: 0; right: 0; z-index: 50;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+body.paylasim-modu #meeting .topbar { top: 0; background: rgba(19,19,26,0.88); backdrop-filter: blur(6px); }
+body.paylasim-modu #meeting .controls-bar { bottom: 0; background: rgba(19,19,26,0.92); backdrop-filter: blur(6px); }
+body.paylasim-modu.ui-gizli #meeting .topbar { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+body.paylasim-modu.ui-gizli #meeting .controls-bar { transform: translateY(100%); opacity: 0; pointer-events: none; }
+body.paylasim-modu .video-area { padding: 6px; }
+body.paylasim-modu .video-grid { gap: 6px; }
+body.paylasim-modu .video-grid.pinned .pinned-area { gap: 6px; }
+/* Paylaşılan ekranın kutusu: siyah zemin, ekranın tamamı görünür (oran korunur), köşe yuvarlaklığı küçük. */
+body.paylasim-modu .video-grid.pinned .pinned-area .video-tile { border-radius: 8px; }
+/* Paylaşan kişinin adının yanında ekran simgesi (kayıtta etkisi yok). */
+.video-tile.screen-share .tile-name::before { content: "🖥"; font-size: 12px; }
+@media (min-width: 601px) {
+  /* Kenar şeridi dar; kutular sabit yükseklikte, üstten dizilir (çok kişide şerit kayar). */
+  body.paylasim-modu .video-grid.pinned .sidebar-tiles { width: 164px; min-width: 164px; gap: 6px; }
+  body.paylasim-modu .video-grid.pinned .sidebar-tiles .video-tile { flex: 0 0 auto; height: 98px; min-height: 98px; }
+}
+
 /* Pin düğmesi: kutunun sağ üstünde, normalde gizli (opaklık 0); kutunun üstüne gelince görünür. */
 .pin-btn {
   position: absolute;

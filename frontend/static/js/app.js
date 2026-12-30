@@ -31,6 +31,7 @@ const state = {
   micEnabled: true,
   camEnabled: true,
   screenSharing: false,
+  uzakDurum: {},           // peerId -> { audio, video, screen }: kutu oluşmadan gelen medya durumları burada bekler
   recording: false,
   kayitTemizle: null,      // kayıt zamanlayıcısını ve ses karışımını kapatan işlev
   kayitGizliKaldi: false,  // kayıt sırasında sekme arka planda kaldı mı
@@ -503,6 +504,8 @@ async function handleSignal(msg) {
       if (!state.peers[from]) {
         await createPeerConnection(from, from_name, false);
       }
+      // Yeni gelen kişi mikrofon/kamera/paylaşım durumumuzu bilmez; kendisine bildiriyoruz.
+      broadcastMediaState();
       break;
     }
     case 'tts-audio': {
@@ -535,15 +538,20 @@ async function handleSignal(msg) {
     }
     case 'screen-share-started': {
       showToast(`${from_name} ekran paylaşımına başladı`);
+      (state.uzakDurum[from] = state.uzakDurum[from] || {}).screen = true;
       markTileScreenShare(from, true);
       break;
     }
     case 'screen-share-stopped': {
+      (state.uzakDurum[from] = state.uzakDurum[from] || {}).screen = false;
       markTileScreenShare(from, false);
       break;
     }
     case 'media-state': {
+      state.uzakDurum[from] = { ...state.uzakDurum[from], audio: msg.audio, video: msg.video };
+      if ('screen' in msg) state.uzakDurum[from].screen = msg.screen;
       updateRemoteMediaState(from, msg.audio, msg.video);
+      if ('screen' in msg) markTileScreenShare(from, msg.screen);
       break;
     }
     case 'recording-started': {
@@ -622,6 +630,12 @@ async function createPeerConnection(peerId, peerName, initiator) {
     const stream = e.streams[0];
     if (!document.getElementById(`tile-${peerId}`)) {
       addVideoTile(peerId, stream, peerName, false);
+      // Kutu oluşmadan önce gelen durum (ör. paylaşım sürerken katıldık) şimdi uygulanır.
+      const d = state.uzakDurum[peerId];
+      if (d) {
+        if (d.audio !== undefined || d.video !== undefined) updateRemoteMediaState(peerId, d.audio, d.video);
+        if (d.screen) markTileScreenShare(peerId, true);
+      }
     } else {
       const video = document.querySelector(`#tile-${peerId} video`);
       if (video && video.srcObject !== stream) video.srcObject = stream;
@@ -700,6 +714,7 @@ function removePeer(peerId) {
   }
   const tile = document.getElementById(`tile-${peerId}`);
   if (tile) tile.remove();
+  delete state.uzakDurum[peerId];
   state.pinnedPeerIds = state.pinnedPeerIds.filter(id => id !== peerId);
   updateGrid();
   updateParticipantCount();
@@ -820,16 +835,25 @@ function updateGrid() {
 
   // Elle sabitlenenler (hâlâ kutusu olanlar); yoksa ve auto-pin açıksa konuşan kişi sabitlenir.
   const manualIds = state.pinnedPeerIds.filter(id => document.getElementById(`tile-${id}`));
-  const isAuto = manualIds.length === 0 && state.autoPinEnabled && !!state.speakingPeerId;
-  const pinIds = (manualIds.length ? manualIds : (isAuto ? [state.speakingPeerId] : [])).slice(0, pinLimiti());
+  // Ekran paylaşımı modu: başkası ekran paylaşıyorsa o kutu büyük alana alınır. Kendi paylaşımımız büyütülmez
+  // (kendi ekranımızı ekranda görmek sonsuz ayna olur). Kullanıcı biri(ler)ni elle sabitlediyse (ev sahibinin
+  // varsayılan pini sayılmaz) onun seçimi geçerlidir; sabit kalkınca paylaşım yeniden büyür.
+  const paylasimIds = allTiles
+    .filter(t => t.classList.contains('screen-share') && t.id !== 'tile-local')
+    .map(t => t.id.slice('tile-'.length));
+  const elleIds = manualIds.filter(id => id !== state.varsayilanPinId);
+  const paylasimModu = paylasimIds.length > 0 && elleIds.length === 0;
+  const isAuto = !paylasimModu && manualIds.length === 0 && state.autoPinEnabled && !!state.speakingPeerId;
+  const pinIds = (paylasimModu ? paylasimIds : (manualIds.length ? manualIds : (isAuto ? [state.speakingPeerId] : []))).slice(0, pinLimiti());
 
   if (pinIds.length && count > 1) {
     const pinnedTiles = pinIds.map(id => document.getElementById(`tile-${id}`)).filter(Boolean);
-    if (!pinnedTiles.length) { fallbackGrid(grid, allTiles, count); return; }
+    if (!pinnedTiles.length) { paylasimModunuAyarla(false); fallbackGrid(grid, allTiles, count); return; }
     const pinnedSet = new Set(pinnedTiles);
     const restTiles = allTiles.filter(t => !pinnedSet.has(t));
 
     grid.className = 'video-grid pinned';
+    paylasimModunuAyarla(paylasimModu);
 
     // Sabit alan
     let area = grid.querySelector('.pinned-area');
@@ -874,9 +898,55 @@ function updateGrid() {
       pinnedTiles[0].appendChild(indicator);
     }
   } else {
+    paylasimModunuAyarla(false);
     fallbackGrid(grid, allTiles, count);
   }
 }
+
+// ─── Ekran paylaşımı modu ────────────────────────────────────────────────────
+/** Paylaşım modunda üst ve alt çubuk, bu kadar süre hareketsizlikten sonra gizlenir (ms). */
+const UI_GIZLE_MS = 3000;
+let uiGizleZamanlayici = null;
+let paylasimIpucuGosterildi = false;
+
+/**
+ * Paylaşım modunu açar/kapatır: body'ye 'paylasim-modu' sınıfı eklenir (CSS paylaşılan ekranı alanı doldurur,
+ * katılımcılar küçük şeritte kalır, üst ve alt çubuk hareketsizlikte gizlenir). Aynı durumda tekrar çağrılırsa bir şey yapmaz.
+ */
+function paylasimModunuAyarla(aktif) {
+  const body = document.body;
+  if (body.classList.contains('paylasim-modu') === aktif) return;
+  body.classList.toggle('paylasim-modu', aktif);
+  if (aktif) {
+    if (!paylasimIpucuGosterildi) {
+      paylasimIpucuGosterildi = true;
+      showToast('Düğmeler birkaç saniye sonra gizlenir; göstermek için fareyi oynatın veya ekrana dokunun');
+    }
+    uiGoster();
+  } else {
+    clearTimeout(uiGizleZamanlayici);
+    body.classList.remove('ui-gizli');
+  }
+}
+
+/**
+ * Üst ve alt çubuğu gösterir; paylaşım modundaysa UI_GIZLE_MS sonra yeniden gizlemek üzere zamanlayıcı kurar.
+ * Fare çubukların üzerindeyse gizlenmez.
+ */
+function uiGoster() {
+  const body = document.body;
+  body.classList.remove('ui-gizli');
+  clearTimeout(uiGizleZamanlayici);
+  if (!body.classList.contains('paylasim-modu')) return;
+  uiGizleZamanlayici = setTimeout(() => {
+    const ustunde = document.querySelectorAll('.topbar:hover, .controls-bar:hover').length > 0;
+    if (ustunde) { uiGoster(); return; }
+    body.classList.add('ui-gizli');
+  }, UI_GIZLE_MS);
+}
+['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach(
+  ad => document.addEventListener(ad, () => { if (document.body.classList.contains('paylasim-modu')) uiGoster(); }, { passive: true })
+);
 
 /**
  * Sabit alanı ve kenar çubuğunu kaldırıp kutuları ana alana geri koyar, ardından kutu sayısına göre (count-1 ... count-many) düzen sınıfını ayarlar.
@@ -984,6 +1054,7 @@ function markTileScreenShare(peerId, active) {
   const tile = document.getElementById(`tile-${peerId}`);
   if (!tile) return;
   tile.classList.toggle('screen-share', active);
+  updateGrid();
 }
 
 // ─── Controls ────────────────────────────────────────────────────────────────
@@ -1086,7 +1157,7 @@ function updateCamBtn() {
  * Mikrofon ve kamera durumunu tüm kişilere media-state mesajıyla gönderir. Karşı taraf kutusundaki simgeleri bu mesajla günceller.
  */
 function broadcastMediaState() {
-  sendSignal({ type: 'media-state', audio: state.micEnabled, video: state.camEnabled });
+  sendSignal({ type: 'media-state', audio: state.micEnabled, video: state.camEnabled, screen: state.screenSharing });
 }
 
 /**

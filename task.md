@@ -3,8 +3,8 @@
 ## 🔜 Sıradaki
 
 - [ ] 🟠 **Test ortamı doğrulaması (`testmeet.powerbi.com.tr`):** Kurulum 2026-12-23'te tamam (`nexmeet-test`, `nexmeet_test`). Test kullanıcılarıyla kayıt/doğrulama ve yeni dalların denemesi bekliyor.
-- [ ] 🟠 **Kayıt düzeni:** Dal `fix/kayit-duzeni`: kayıt ekrandaki düzeni ve oranları korur. testmeet'te gerçek toplantıyla deneme ve canlıya alma bekliyor.
-- [x] 2026-12-30 ✅ ~~**Kayıtta diğer katılımcıların sesi yok**~~ — dal `fix/kayit-duzeni`: tüm katılımcıların sesi Web Audio ile karıştırılıp kayda giriyor, kayıt sırasında girip çıkanlar da (3 frekanslı sahte akışla doğrulandı). Gerçek toplantıda denenmedi.
+- [ ] 🟠 **Kayıt düzeni:** Kayıt ekrandaki düzeni ve oranları korur. PR #52 canlıda (`main` `fe73608`, 2026-12-30). Gerçek toplantıyla deneme bekliyor.
+- [x] 2026-12-30 ✅ ~~**Kayıtta diğer katılımcıların sesi yok**~~ — PR #52 canlıda: tüm katılımcıların sesi Web Audio ile karıştırılıp kayda giriyor, kayıt sırasında girip çıkanlar da (3 frekanslı sahte akışla doğrulandı). Gerçek toplantıda denenmedi.
 - [ ] 🟠 **Sekme arka plandayken kayıt görüntüsü:** Çizim döngüsü artık Worker zamanlayıcısıyla (kısılmaz, CSP altında çalıştığı denendi). Ama tarayıcı arka plandaki sekmede uzak videoların karelerini yenilemeyi bırakabilir; bu denenemedi. Gerçek toplantıda NexMeet sekmesini arka plana alıp kayıt alınmalı. Dönüşte kullanıcıya uyarı çıkar.
 - [ ] 🟠 **Ekran paylaşımı düzeni:** Paylaşım sırasında tam alan, kenarda küçük katılımcı şeridi, kontrol çubuğu otomatik gizlenir. Onay bekliyor.
 - [ ] 🟠 **iPhone'da odaya bağlanamama:** Neden CSP `connect-src` (iOS 15.3 ve öncesi). PR #51 ile düzeltildi, 2026-12-27'de canlıda. Gerçek iPhone'da doğrulama bekliyor.

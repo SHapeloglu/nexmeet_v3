@@ -365,7 +365,7 @@
 - PR #48: Masaüstü sabit düzende kenar çubuğu tüm yüksekliği kullanır, kutular eşit paylaşır.
 - PR #49: Mobil sabit düzen: kenar çubuğu alt yatay şerit; mobilde en fazla 6 sabit, düzen 1x1, 2x1, 2x2, 2x3. Masaüstü sınırı 10 kaldı.
 - AutoSleep (`/opt/autosleep/ek_projeler.py`): `nexmeet` ve `nexmeet.powerbiegitimi.com` girişlerine `zaman_asimi: 1800` (30 dk) eklendi. Yedek: `ek_projeler.py.yedek-20261218-1411`.
-- Test ortamı: `testmeet.powerbi.com.tr` (HTTPS, Let's Encrypt). nginx `testmeet` sitesi → `127.0.0.1:8012`. Konteyner `nexmeet-test` (`/opt/nexmeet-test`, ayrı compose projesi, `main` kodu). Veritabanı `nexmeet_test` (uygulama kullanıcısına yalnız bu veritabanı için yetki). Posta dosya tabanlı (`MAIL_BACKEND=file`). TURN ve TTS canlıdakiler paylaşılıyor. AutoSleep bu konteyneri yönetmiyor.
+- Test ortamı: `testmeet.powerbi.com.tr` (HTTPS, Let's Encrypt). nginx `testmeet` sitesi → `127.0.0.1:8012`. Konteyner `nexmeet-test` (`/opt/nexmeet-test`, ayrı compose projesi, `main` kodu). Veritabanı `nexmeet_test` (uygulama kullanıcısına yalnız bu veritabanı için yetki). Posta dosya tabanlı (`MAIL_BACKEND=dosya`). TURN ve TTS canlıdakiler paylaşılıyor. AutoSleep bu konteyneri yönetmiyor.
 
 **Hatalar ve düzeltmeler:**
 - PR #45 yanlışlıkla `feat/coklu-pin` dalına birleşti, bu yüzden ev sahibi pini `main`'e girmedi. Aynı değişiklik PR #46 ile `main`'e alındı.
@@ -388,3 +388,35 @@
 - Konuşma geçmişi T3 Code'dan Claude Code'a aktarılamaz. Proje ve notlar bu dosyalar ve repo üzerinden taşınır.
 
 **Sıradaki adım:** Kayıt düzeltmesi ve sabit/paylaşım düzeni için ayrı dallar; `testmeet` üzerinde doğrulama; iPhone WebSocket sorununda hata görünürlüğü değişikliği; PR #47 kararı.
+
+## 2026-12-27 — iPhone bağlantı sorunu (CSP) ve düzeltmesi
+
+**Yapılanlar:**
+- PR #51 birleşti ve canlıya dağıtıldı: CSP `connect-src`, `ALLOWED_ORIGINS` adreslerinin `wss://`/`ws://` karşılığını açıkça içerir. Bağlantı açılamazsa neden ekranda gösterilir. 127 test geçti (3 yeni).
+- Geri dönüş: `nexmeet:yedek-20261227-1857` imajı ve `src.yedek-20261227-1857`.
+- PR #50 (belgeler) birleşti.
+
+**Neden:** iOS 15.3 ve öncesindeki WebKit, `connect-src 'self'` ifadesini `wss://` ile eşleştirmiyor (WebKit bug 201591). CSP 2026-12-17'de (PR #35) eklendi. Denemelerin çoğu iOS 15.1 görünüyor; günlüklerde başarılı iOS WebSocket bağlantısı yok.
+
+**Düzeltilen yanlış notlar:**
+- Test çalıştırıcısı kaybolmadı: sunucuda `/tmp/nm-t/run.sh`.
+- Test ortamının posta ayarı `file` yazılmıştı; doğru değer `dosya`. `MAIL_DIR=/app/mail_kutusu` (konteyner yeniden oluşunca silinir).
+
+**Sıradaki adım:** Gerçek iPhone'da doğrulama (yapılmadı); ardından kayıt düzeni ve ekran paylaşımı düzeni.
+
+**Aynı gün, kayıt düzeni (dal `fix/kayit-duzeni`):**
+- Kayıt artık `#videoGrid` içindeki kutuların ekrandaki yerini her karede okuyup çiziyor; videolar esnemiyor, sabitleme, ekran paylaşımı, avatar ve isimler kayda giriyor. Dikey ekranda 720x1280.
+- Mobil alt şeritte PR #49 ile düşen `display: flex` geri eklendi (kutular alt alta diziliyordu).
+- Başsız Chromium'da sahte akışlarla denendi (masaüstü ve mobil, ızgara ve ekran paylaşımı). Gerçek toplantıda denenmedi.
+- Bulunan, düzeltilmeyen: kayda yalnız yerel mikrofon giriyor; gizli sekmede kayıt donuyor (`task.md`).
+
+## 2026-12-30 — Kayıtta ses karışımı ve arka plan zamanlayıcısı (dal `fix/kayit-duzeni`, PR #52)
+
+**Yapılanlar:**
+- Kayda tüm katılımcıların sesi giriyor (Web Audio karışımı); kayıt sırasında giren/çıkan kişinin sesi otomatik eklenir/çıkarılır. Denendi: üç sahte akış (440/880/1320 Hz), biri kayıt ortasında girip biri çıkarken; kayıttaki frekans analizi beklenen kişileri gösterdi.
+- Çizim döngüsü `requestAnimationFrame` yerine `frontend/static/js/kayit-zamanlayici.js` Worker'ına taşındı (arka planda kısılmaz). Sitenin CSP'siyle çalıştığı Chrome'da denendi. Sekme arka planda kalıp dönülünce uyarı çıkar.
+- Belgeler (README, architect, CLAUDE, backlog, task) ve sunucudaki `/opt/nexmeet/*.md` güncellendi (önceki sürümler `*.yedek-20261230`).
+
+**Denenemeyenler:** Gerçek toplantıda kayıt; arka plandaki sekmede uzak video karelerinin yenilenmesi (tarayıcıya bağlı).
+
+**Sıradaki adım:** testmeet'te iki hesapla gerçek deneme; sonra PR #52 birleştirme ve canlıya alma onayı.

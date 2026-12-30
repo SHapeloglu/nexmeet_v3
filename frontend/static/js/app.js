@@ -32,6 +32,8 @@ const state = {
   camEnabled: true,
   screenSharing: false,
   recording: false,
+  kayitTemizle: null,      // kayıt zamanlayıcısını ve ses karışımını kapatan işlev
+  kayitGizliKaldi: false,  // kayıt sırasında sekme arka planda kaldı mı
   mediaRecorder: null,
   recordedChunks: [],
   chatOpen: false,
@@ -1182,50 +1184,231 @@ async function toggleRecording() {
 }
 
 /**
+ * Kaynağı (sw x sh) kutuya (w x h) en-boy oranını bozmadan yerleştirir.
+ * doldur false: tamamı görünür, boşluk kalabilir (contain); true: kutu dolar, taşan kısım kırpılır (cover).
+ * Dönen değer kutunun içindeki konum ve boyuttur (cover'da kutudan taşabilir; çizen taraf kırpar).
+ */
+function oranliYerlesim(sw, sh, w, h, doldur) {
+  const oran = doldur ? Math.max(w / sw, h / sh) : Math.min(w / sw, h / sh);
+  const dw = sw * oran, dh = sh * oran;
+  return { x: (w - dw) / 2, y: (h - dh) / 2, w: dw, h: dh };
+}
+
+/**
+ * Tuvalde köşeleri yuvarlatılmış dikdörtgen yolu açar (roundRect eski Safari'de yok).
+ */
+function yuvarlakYol(ctx, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/**
+ * Ekrandaki video alanını olduğu gibi tuvale çizer: sabitlenenler, kenar şeridi, ekran paylaşımı, avatar ve isimler.
+ * Kutuların yeri her karede sayfadan okunur; kayıt sırasında düzen değişirse veya biri girip çıkarsa kayda yansır.
+ * Kendi görüntümüz ekranda aynalıdır, kayıtta aynalanmaz (yazılar ters çıkmasın diye).
+ */
+function kayitKaresiCiz(ctx, W, H) {
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+
+  const alan = document.getElementById('videoGrid').getBoundingClientRect();
+  if (!alan.width || !alan.height) return;
+  const yer = oranliYerlesim(alan.width, alan.height, W, H, false);
+
+  ctx.save();
+  // Bundan sonra ekran pikseliyle çizilir; ölçekleme tuvalde yapılır.
+  ctx.translate(yer.x, yer.y);
+  ctx.scale(yer.w / alan.width, yer.h / alan.height);
+  ctx.translate(-alan.left, -alan.top);
+
+  document.querySelectorAll('#videoGrid .video-tile').forEach(tile => {
+    // Kenar şeridi kaydırılabilir; şeridin dışında kalan kısım ekranda görünmez, kayda da girmez.
+    const kap = (tile.closest('.sidebar-tiles') || tile.closest('.video-grid')).getBoundingClientRect();
+    const k = tile.getBoundingClientRect();
+    if (k.right <= kap.left || k.left >= kap.right || k.bottom <= kap.top || k.top >= kap.bottom) return;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(kap.left, kap.top, kap.width, kap.height);
+    ctx.clip();
+
+    ctx.save();
+    yuvarlakYol(ctx, k.left, k.top, k.width, k.height, 16);
+    ctx.clip();
+    const video = tile.querySelector('video');
+    const kameraKapali = tile.querySelector('.video-off-overlay').style.display !== 'none';
+    if (kameraKapali) {
+      kayitAvatarCiz(ctx, tile, k);
+    } else {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(k.left, k.top, k.width, k.height);
+      if (video.readyState >= 2 && video.videoWidth) {
+        const doldur = getComputedStyle(video).objectFit === 'cover';
+        const v = oranliYerlesim(video.videoWidth, video.videoHeight, k.width, k.height, doldur);
+        ctx.drawImage(video, k.left + v.x, k.top + v.y, v.w, v.h);
+      }
+    }
+    kayitIsimCiz(ctx, tile, k);
+    ctx.restore();
+
+    const cerceve = tile.classList.contains('screen-share') ? '#818CF8'
+      : tile.classList.contains('speaking') ? '#6EE7B7' : null;
+    if (cerceve) {
+      yuvarlakYol(ctx, k.left + 1, k.top + 1, k.width - 2, k.height - 2, 15);
+      ctx.strokeStyle = cerceve;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+  ctx.restore();
+}
+
+/**
+ * Kamerası kapalı kişinin kutusuna baş harfli daireyi çizer. k: kutunun ekrandaki yeri.
+ */
+function kayitAvatarCiz(ctx, tile, k) {
+  ctx.fillStyle = '#1c1c28';
+  ctx.fillRect(k.left, k.top, k.width, k.height);
+  const ox = k.left + k.width / 2, oy = k.top + k.height / 2;
+  const renk = ctx.createLinearGradient(ox - 32, oy - 32, ox + 32, oy + 32);
+  renk.addColorStop(0, '#6EE7B7');
+  renk.addColorStop(1, '#818CF8');
+  ctx.fillStyle = renk;
+  ctx.beginPath();
+  ctx.arc(ox, oy, 32, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0a0a0f';
+  ctx.font = "800 26px 'Syne', sans-serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(tile.querySelector('.avatar-circle').textContent, ox, oy);
+}
+
+/**
+ * Kutunun sol altına isim etiketini çizer (sessiz simgesi dahil). Uzun isim kutuya sığacak kadar kısaltılır.
+ */
+function kayitIsimCiz(ctx, tile, k) {
+  let ad = Array.from(tile.querySelector('.tile-name').children, e => e.textContent).join(' ');
+  if (!ad) return;
+  ctx.font = "500 13px 'DM Sans', sans-serif";
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const enFazla = k.width - 40;
+  if (ctx.measureText(ad).width > enFazla) {
+    const harfler = Array.from(ad);
+    while (harfler.length > 1 && ctx.measureText(harfler.join('') + '…').width > enFazla) harfler.pop();
+    ad = harfler.join('') + '…';
+  }
+  const y = k.bottom - 12 - 26;
+  ctx.fillStyle = 'rgba(0,0,0,0.65)';
+  yuvarlakYol(ctx, k.left + 12, y, ctx.measureText(ad).width + 20, 26, 8);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.fillText(ad, k.left + 22, y + 13);
+}
+
+/**
+ * Kayıt için ses karışımı kurar: her akışın sesi tek bir hedefe (MediaStreamDestination) toplanır.
+ * Kaynaklar akış nesnesine göre tutulur; kayıt sırasında giren/çıkan kişilerin sesi kayitSesiniGuncelle ile eklenir/çıkarılır.
+ * Karışım hoparlöre bağlanmaz (kendi sesimiz yankılanmaz). Web Audio yoksa null döner; kayıt yalnız yerel sesle sürer.
+ */
+function kayitSesiKur() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  const ctx = new AC();
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  return { ctx, hedef: ctx.createMediaStreamDestination(), kaynaklar: new Map() };
+}
+
+/**
+ * Karışıma girmesi gereken akışları belirler (kendi mikrofonumuz + kutulardaki uzak videoların akışı) ve farkı uygular.
+ * Her karede çağrılır; yeni gelenin sesi hemen karışıma girer, giden kişinin kaynağı bağlantıdan çıkarılır.
+ */
+function kayitSesiniGuncelle(ses) {
+  const gerekli = new Set();
+  if (state.localStream && state.localStream.getAudioTracks().length) gerekli.add(state.localStream);
+  document.querySelectorAll('#videoGrid .video-tile:not(.local) video').forEach(v => {
+    const akis = v.srcObject;
+    if (akis && akis.getAudioTracks && akis.getAudioTracks().length) gerekli.add(akis);
+  });
+  gerekli.forEach(akis => {
+    if (ses.kaynaklar.has(akis)) return;
+    try {
+      const kaynak = ses.ctx.createMediaStreamSource(akis);
+      kaynak.connect(ses.hedef);
+      ses.kaynaklar.set(akis, kaynak);
+    } catch (e) { /* ses parçası henüz hazır değil; sonraki karede yeniden denenir */ }
+  });
+  ses.kaynaklar.forEach((kaynak, akis) => {
+    if (!gerekli.has(akis)) {
+      try { kaynak.disconnect(); } catch (e) {}
+      ses.kaynaklar.delete(akis);
+    }
+  });
+}
+
+/**
+ * Kayıt karelerini 25 fps çizen zamanlayıcıyı başlatır: fn her tikte çağrılır. Dönen işlev zamanlayıcıyı durdurur.
+ * Worker kullanılır, çünkü sekme arka plandayken requestAnimationFrame durur ve normal zamanlayıcılar saniyede 1 kereye iner.
+ * Worker açılamazsa (ör. çok eski tarayıcı) requestAnimationFrame'e düşer.
+ */
+function kayitZamanlayiciBaslat(fn) {
+  try {
+    const w = new Worker('/static/js/kayit-zamanlayici.js');
+    w.onmessage = fn;
+    w.postMessage({ komut: 'basla', aralik: 40 });
+    return () => { w.postMessage({ komut: 'dur' }); w.terminate(); };
+  } catch (e) {
+    let acik = true;
+    const dongu = () => { if (!acik) return; fn(); requestAnimationFrame(dongu); };
+    requestAnimationFrame(dongu);
+    return () => { acik = false; };
+  }
+}
+
+/**
  * Toplantı görüntüsünü kayıt altına alır.
- * Katılımcı videoları 1280x720 bir tuvale (canvas) her karede çizilir, tuval görüntüsü ve yerel ses MediaRecorder ile WebM olarak kaydedilir.
+ * Ekrandaki düzen her karede bir tuvale (canvas) çizilir (yatay ekranda 1280x720, dikey ekranda 720x1280), tuval görüntüsü ve yerel ses MediaRecorder ile WebM olarak kaydedilir.
  * Kayıt bittiğinde downloadRecording dosyayı indirir. Tarayıcı MediaRecorder desteklemezse hata mesajı gösterilir.
  */
 async function startRecording() {
   try {
     // Capture the full meeting view via canvas
     const canvas = document.createElement('canvas');
-    canvas.width = 1280; canvas.height = 720;
+    const alan = document.getElementById('videoGrid').getBoundingClientRect();
+    const dikey = alan.height > alan.width;
+    canvas.width = dikey ? 720 : 1280;
+    canvas.height = dikey ? 1280 : 720;
     const ctx = canvas.getContext('2d');
 
-    const videoEls = document.querySelectorAll('.video-tile video');
-    const count = videoEls.length;
+    const ses = kayitSesiKur();
+    if (ses) kayitSesiniGuncelle(ses);
 
     /**
-     * Kayıt sırasında her karede çağrılır (requestAnimationFrame). Videoları ızgara halinde tuvale çizer, sonra bir sonraki kareyi planlar.
-     * Kayıt durunca kendini durdurur.
+     * Kayıt sırasında her tikte çağrılır: ekrandaki düzeni çizer, ses karışımını günceller.
+     * Tek karede hata olursa kayıt kesilmez.
      */
     const drawFrame = () => {
       if (!state.recording) return;
-      ctx.fillStyle = '#0a0a0f';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      if (count === 0) { requestAnimationFrame(drawFrame); return; }
-
-      const cols = count <= 2 ? count : Math.ceil(Math.sqrt(count));
-      const rows = Math.ceil(count / cols);
-      const w = canvas.width / cols;
-      const h = canvas.height / rows;
-
-      videoEls.forEach((vid, i) => {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        try {
-          ctx.drawImage(vid, col * w, row * h, w, h);
-        } catch (e) {}
-      });
-
-      requestAnimationFrame(drawFrame);
+      try {
+        kayitKaresiCiz(ctx, canvas.width, canvas.height);
+        if (ses) kayitSesiniGuncelle(ses);
+      } catch (e) {
+        console.error('Kayıt karesi çizilemedi:', e);
+      }
     };
 
     const canvasStream = canvas.captureStream(25);
-    const audioTracks = [];
-    if (state.localStream) audioTracks.push(...state.localStream.getAudioTracks());
+    // Ses: tüm katılımcıların karışımı. Web Audio yoksa yalnız kendi mikrofonumuz.
+    const audioTracks = ses ? ses.hedef.stream.getAudioTracks()
+      : (state.localStream ? state.localStream.getAudioTracks() : []);
 
     const combinedStream = new MediaStream([
       ...canvasStream.getVideoTracks(),
@@ -1244,7 +1427,12 @@ async function startRecording() {
     state.mediaRecorder.start(1000);
 
     state.recording = true;
-    requestAnimationFrame(drawFrame);
+    state.kayitGizliKaldi = document.hidden;
+    state.kayitTemizle = () => {
+      durdurZamanlayici();
+      if (ses) ses.ctx.close().catch(() => {});
+    };
+    const durdurZamanlayici = kayitZamanlayiciBaslat(drawFrame);
 
     document.getElementById('recordBtn').classList.add('recording');
     document.getElementById('recordIndicator').style.display = 'flex';
@@ -1256,12 +1444,25 @@ async function startRecording() {
   }
 }
 
+// Kayıt sırasında sekme arka plana geçerse tarayıcı karşı taraf videolarının karelerini yenilemeyi bırakabilir.
+// Çizim döngüsü durmaz (Worker), ama kayıttaki görüntü o sürede donmuş olabilir; kullanıcı dönünce uyarılır.
+document.addEventListener('visibilitychange', () => {
+  if (!state.recording) return;
+  if (document.hidden) {
+    state.kayitGizliKaldi = true;
+  } else if (state.kayitGizliKaldi) {
+    state.kayitGizliKaldi = false;
+    showToast('Kayıt sırasında bu sekme arka plandaydı; o sürede görüntü donmuş olabilir. Ses kaydedilmeye devam etti.');
+  }
+});
+
 /**
  * Kaydı durdurur. MediaRecorder durunca onstop olayı downloadRecording'i çağırıp dosyayı indirir.
  */
 function stopRecording() {
   state.recording = false;
   state.mediaRecorder?.stop();
+  if (state.kayitTemizle) { state.kayitTemizle(); state.kayitTemizle = null; }
   document.getElementById('recordBtn').classList.remove('recording');
   document.getElementById('recordIndicator').style.display = 'none';
   sendSignal({ type: 'recording-stopped' });

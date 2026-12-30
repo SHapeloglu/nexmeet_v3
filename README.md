@@ -16,7 +16,8 @@ WebRTC tabanlı video konferans: **anlık konuşma çevirisi (TR → EN)**, **uz
 | 🕹️ Uzak Masaüstü Kontrolü | Karşı tarafın onayıyla fare/klavye kontrolü (indirilebilir Python ajan) |
 | 📁 Dosya Paylaşımı | En fazla **50 MB**, uzantı doğrulaması, **1 saat sonra otomatik silinir** |
 | 💬 Sohbet | Oda geçmişli (son 50 mesaj) |
-| 🔴 Toplantı Kaydı | Tarayıcıda yerel kayıt, WebM indirme |
+| 🔴 Toplantı Kaydı | Tarayıcıda yerel kayıt, WebM indirme; kayıt ekrandaki düzeni (sabitleme, ekran paylaşımı) ve görüntü oranlarını korur, tüm katılımcıların sesini içerir |
+| 📌 Sabitleme | Masaüstünde en fazla 10, mobilde en fazla 6 kişi sabitlenir; ev sahibi varsayılan olarak sabittir |
 | 🔒 Token Tabanlı Erişim | Katılımcı başına 1 saatlik join token; `peer_id` sunucuda üretilir |
 | 👤 Üyelik | E-posta doğrulamalı kayıt; toplantıya yalnız giriş yapmış üyeler katılır |
 
@@ -201,6 +202,7 @@ Ajan gereksinimleri: `pyautogui`, `mss`, `websockets`, `pillow` (Linux'ta ayrıc
 - **Dosyalar:** yasaklı uzantılar (`.exe .bat .cmd .sh .ps1 .msi .dll .so .dylib .bin .com .scr .vbs .js .jar .py .php .rb`), 1 saat sonra silme; servis açılırken 1 saatten eski dosyalar da silinir.
 - **Hız sınırı:** `slowapi` ile uç noktalara göre (yukarıdaki tablo).
 - **CORS:** üretimde `ALLOWED_ORIGINS` ile kısıtlanır.
+- **CSP:** her yanıtta `Content-Security-Policy`. `connect-src`, `ALLOWED_ORIGINS` adreslerinin `wss://` karşılığını da içerir (iOS 15.3 ve öncesi bunu ister).
 
 ---
 
@@ -213,7 +215,7 @@ docker logs --tail 100 nexmeet-tts     # TTS servisi logu
 ```
 
 - **Çeviri çalışmıyor (503/502):** `TTS_SERVICE_URL` tanımlı mı, TTS servisi ayakta mı, `TTS_API_KEY` iki tarafta aynı mı?
-- **WebSocket kurulamıyor:** nginx'te WebSocket yükseltme başlıkları ve `proxy_read_timeout` kontrol edin.
+- **WebSocket kurulamıyor:** nginx'te WebSocket yükseltme başlıkları ve `proxy_read_timeout` kontrol edin. Yalnız iPhone'da oluyorsa yanıttaki `Content-Security-Policy` başlığında `connect-src` içinde sitenin `wss://` adresi var mı bakın; adres `ALLOWED_ORIGINS` içinde olmalıdır.
 - **Ajan bağlanamıyor (403):** oturum onaylanmamış, anahtar yanlış ya da anahtar zaten kullanılmış olabilir; yeni bir kontrol isteği başlatın.
 - **Dosya 413 hatası:** nginx `client_max_body_size` uygulama sınırından (50 MB) küçük olmasın.
 - **Giriş/kayıt 503:** veritabanına bağlanılamıyor. `DB_*` ayarlarını ve `curl -s http://127.0.0.1:8009/api/saglik` yanıtını kontrol edin (`db` alanı `tamam` olmalı).

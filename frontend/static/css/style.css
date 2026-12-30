@@ -600,6 +600,8 @@ body.video-fit-cover .video-tile:not(.screen-share) video { object-fit: cover; }
     min-height: 0;
   }
   .video-grid.pinned .sidebar-tiles {
+    display: flex;
+    gap: 8px;
     flex-direction: row;
     width: 100%;
     min-width: 0;
